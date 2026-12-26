@@ -1,29 +1,34 @@
 // Führt das YOLO-Modell in einem eigenen Thread aus: auf der Grafikeinheit (WebGPU), sonst auf dem Prozessor.
-import * as ort from "../ort/ort.webgpu.min.mjs"
+// Bewusst nicht `ort.webgpu`: dessen Laufzeit braucht in Safari beim Laden über 1,5 GB, iPhones beenden die Seite dann.
+let ort
 
 const W = 640, H = 384, MIN_CONFIDENCE = 0.25, MAX_OVERLAP = 0.5
 let session, name
 
-async function load(forceCpu) {
+async function open(file, provider) {
+  ort = await import("../ort/" + file)
+  ort = ort.default ?? ort
   ort.env.wasm.wasmPaths = new URL("../ort/", import.meta.url).href
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1
   ort.env.logLevel = "error"
   const model = await (await fetch(new URL("../modell/indiaca.onnx", import.meta.url))).arrayBuffer()
-  for (const provider of !forceCpu && navigator.gpu ? ["webgpu", "wasm"] : ["wasm"]) {
-    try {
-      session = await ort.InferenceSession.create(model.slice(0), { executionProviders: [provider] })
-      await infer(new Float32Array(3 * W * H))            // der erste Lauf dauert lange
-      name = provider === "webgpu" ? "Grafikeinheit" : "Prozessor"
-      return
-    } catch (error) { console.warn(provider, error); session = null }
+  session = await ort.InferenceSession.create(model, { executionProviders: [provider] })
+  await infer(new Float32Array(3 * W * H))            // der erste Lauf dauert lange
+}
+
+/** Die zweite Laufzeit wird nur geladen, wenn die Grafikeinheit fehlt oder versagt. Das spart Speicher. */
+async function load(forceCpu) {
+  try {
+    if (!forceCpu && await navigator.gpu?.requestAdapter()) { await open("ort.all.min.mjs", "webgpu"); name = "Grafikeinheit"; return }
+  } catch (error) { console.warn(error); session = null }
+  try { await open("ort.wasm.min.mjs", "wasm"); name = "Prozessor" } catch (error) {
+    console.warn(error); throw new Error("Das Erkennungsmodell konnte nicht geladen werden.")
   }
-  throw new Error("Das Erkennungsmodell konnte nicht geladen werden.")
 }
 
 async function infer(input) {
   const out = await session.run({ images: new ort.Tensor("float32", input, [1, 3, H, W]) })
-  const data = out.output0.data ?? await out.output0.getData()
-  return data
+  return out.output0.getData()
 }
 
 /** Behält von sich überlappenden Kästen nur den sichersten. */

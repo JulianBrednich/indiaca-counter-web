@@ -74,7 +74,8 @@ export class RallyCounter {
 
   /** Richtung, wenn die letzten Punkte auf einer Wurfparabel liegen, sonst null. */
   #flight(t) {
-    const h = this.#history.filter((p) => t - p.t <= this.#p.freeWindow + 0.01)
+    let h = this.#history.filter((p) => t - p.t <= this.#p.freeWindow + 0.01)
+    if (h.length < 4) h = this.#history.slice(-4)         // wenige Bilder pro Sekunde: die letzten vier aus `window` reichen auch
     if (h.length < 4 || h.at(-1).t - h[0].t < this.#p.freeWindow * 0.8) return null
     const size = h.map((p) => p.size).sort((a, b) => a - b)[h.length >> 1], ts = h.map((p) => p.t - t)
     const { rest: rx, slope: vx } = withoutLine(h.map((p) => p.x), ts)
