@@ -36,9 +36,9 @@ function setText(id, text) { const e = $(id); if (e.textContent !== text) e.text
 let queued = false
 function scheduleRender() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render() }) } }
 
-let shownCount = 0, shownResult = null
+let shownCount = 0, shownResult = null, shownState = null
 function render() {
-  const m = model, films = m.testMode || m.savesVideo
+  const m = model, films = m.testMode || m.films, busy = m.isSaving || m.exporting !== null
   document.body.classList.toggle("laeuft", m.isRunning)
   document.body.classList.toggle("test", m.testMode)
   $("bild").classList.toggle("gespiegelt", m.isMirrored)
@@ -51,24 +51,25 @@ function render() {
   setText("rekord-text", m.isRecord ? "Neuer Rekord" : "Rekord " + m.best)
   $("rekord").classList.toggle("gold", m.isRecord)
   setText("session-text", m.store.active ? title(m.store.active) : "Session wählen")
-  $("session").disabled = m.isRunning || m.isSaving
+  $("session").disabled = m.isRunning || busy
 
   $("punkt").classList.toggle("an", !!m.current); $("punkt").hidden = m.isSaving; $("warten").hidden = !m.isSaving && !!m.engine
   setText("status-text", m.isSaving ? "Wird gespeichert" : !m.engine ? "Modell wird geladen" : m.current ? "Indiaca erkannt" : "Suche Indiaca")
   $("filmt").hidden = !(m.isRunning && films); setText("dauer", clock(m.runTime))
-  $("tempo").hidden = !(m.testMode && m.fps > 0); setText("tempo", `${Math.round(m.fps)} Bilder/s, ${Math.round(m.ms)} ms`)
 
   $("start").disabled = !(m.isRunning || m.canStart)
   $("start").setAttribute("aria-label", m.isRunning ? "Stopp" : "Start")
   $("start").classList.toggle("rot", films)
-  for (const b of document.querySelectorAll("#knoepfe button")) b.disabled = m.isRunning || m.isSaving
-  $("video").classList.toggle("rot", m.savesVideo); $("video").setAttribute("aria-label", m.savesVideo ? "Video sichern ist an" : "Video sichern ist aus")
-  $("video").querySelector("use").setAttribute("href", m.savesVideo ? "#s-video" : "#s-video-aus")
+  for (const b of document.querySelectorAll("#knoepfe button")) b.disabled = m.isRunning || busy
+  $("video").classList.toggle("rot", m.films); $("video").setAttribute("aria-label", m.films ? "Filmen ist an" : "Filmen ist aus")
+  $("video").querySelector("use").setAttribute("href", m.films ? "#s-video" : "#s-video-aus")
   $("ton").setAttribute("aria-label", m.soundOn ? "Ton aus" : "Ton an")
   $("ton").querySelector("use").setAttribute("href", m.soundOn ? "#s-ton" : "#s-ton-aus")
 
   $("meldung").hidden = !m.message; setText("meldung", m.message ?? "")
-  if (m.result !== shownResult) { shownResult = m.result; renderResult() }
+  const state = m.result && [m.result.file.name, !!m.result.reel, m.exporting !== null].join()
+  if (state !== shownState || m.result !== shownResult) { shownState = state; shownResult = m.result; renderResult() }
+  if (m.exporting !== null) setText("anteil", `Highlights werden erstellt, ${Math.round(100 * m.exporting)} %`)
   if (m.toRate) { const r = m.toRate; m.toRate = null; openSheet(() => ratingView(r, true)) }
 }
 
@@ -76,10 +77,15 @@ function renderResult() {
   const r = shownResult, card = $("ergebnis")
   card.hidden = !r; card.replaceChildren()
   if (!r) return
+  const busy = model.exporting !== null
   card.append(
-    h("button", { onclick: () => share([r.file]) }, icon("s-teilen"), "Video sichern"),
-    ...(r.highlights.length ? [h("button", { class: "fett", onclick: () => playHighlights(r) }, icon("s-sterne"), "Highlights ansehen")] : []),
-    h("button", { class: "blass", "aria-label": "Schließen", onclick: () => model.closeResult() }, icon("s-x")))
+    ...(!r.highlights.length ? [h("span", { class: "blass" }, "Zu kurz für Highlights")] : [
+      h("button", { "aria-label": "Highlights ansehen", disabled: busy, onclick: () => playHighlights(r) }, icon("s-start")),
+      busy ? h("span", { id: "anteil", class: "fett" })
+        : r.reel ? h("button", { class: "fett gruen", onclick: () => share([r.reel]) }, icon("s-teilen"), "Highlights sichern")
+        : h("button", { class: "fett", onclick: () => model.makeReel() }, icon("s-sterne"), "Highlights erstellen")]),
+    h("button", { class: "fett", disabled: busy, onclick: () => share([r.file]) }, icon("s-film"), "Ganzes Video sichern"),
+    h("button", { class: "blass", "aria-label": "Schließen", disabled: busy, onclick: () => model.closeResult() }, icon("s-x")))
 }
 
 /** Über das Teilen-Menü lässt sich ein Video in Fotos sichern. Am Rechner wird es heruntergeladen. */
@@ -132,7 +138,7 @@ toggleMenu("mehr", () => [
   !isInstalled() && { text: "Als App installieren", symbol: "s-teilen", action: () => openSheet(installView) },
 ])
 $("start").onclick = () => model.toggleRun()
-$("video").onclick = () => model.toggle("savesVideo", "video")
+$("video").onclick = () => model.toggle("films", "filmen")
 $("ton").onclick = () => model.toggle("soundOn", "ton")
 $("session").onclick = () => openSheet(sessionList)
 $("meldung").onclick = () => model.dismissMessage()
@@ -274,10 +280,11 @@ function ratingView(r, isNew) {
     title: isNew ? "Ergebnis eintragen" : day(i.date), right: save, left: isNew ? h("button", { onclick: closeSheet }, "Später") : null,
     body: [
       group("Wie viele Ballwechsel hast du gezählt?", number),
-      h("p", { class: "fuss" }, "Jeder Flug zum anderen Spieler zählt 1, auch der Aufschlag und der letzte Ball."),
+      h("p", { class: "fuss" }, "Zähle alles zwischen Start und Stopp zusammen. Jeder Flug zum anderen Spieler zählt 1, auch der Aufschlag und der letzte Ball."),
       group(null, note),
-      group(null, fact("App", i.appCount), i.camera ? fact("Kamera", CAMERAS[i.camera]) : [], fact("Dauer", clock(i.duration)),
+      group(null, fact("App insgesamt", i.appCount), i.camera ? fact("Kamera", CAMERAS[i.camera]) : [], fact("Dauer", clock(i.duration)),
         !isNew && i.modelMs ? fact("Rechenzeit pro Bild", i.modelMs.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " ms") : [],
+        !isNew && i.fps ? fact("Bilder pro Sekunde", Math.round(i.fps)) : [],
         i.interrupted ? h("div", { class: "zeile text" }, "Die Aufnahme wurde unterbrochen, weil die Seite verlassen wurde.") : [],
         !i.completed ? h("div", { class: "zeile text" }, "Die Seite wurde während dieser Aufnahme beendet. Das Video kann unvollständig sein.") : []),
       video ? group(null, video) : null, !isNew && r.log ? group(null, export_) : null,

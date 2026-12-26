@@ -20,7 +20,7 @@ svg.symbol { width: 1.35em; height: 1.35em; flex: none; fill: none; stroke: curr
 .blass { color: var(--blass); } .fett { font-weight: 600; } .orange { color: var(--orange); } .gruen { color: var(--gruen); }
 
 /* Bild */
-#quelle { position: fixed; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
+#quelle, .verborgen { position: fixed; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
 #bild { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #bild.gespiegelt { transform: scaleX(-1); }
 
@@ -35,7 +35,7 @@ main > * { position: fixed; }
 #session { display: flex; align-items: center; gap: 2px; min-height: 32px; max-width: 210px; color: var(--blass); }
 #session-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #session .symbol { width: 14px; height: 14px; stroke-width: 2.6; }
-.test #rekord, .test #session, .test #video, .laeuft #session .symbol { display: none; }
+.laeuft #session .symbol { display: none; }
 .pille { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 18px; }
 #testmarke { right: var(--rechts); top: var(--oben); color: var(--orange); font-weight: 600; }
 body:not(.test) #testmarke { display: none; }
@@ -59,13 +59,14 @@ body:not(.test) #testmarke { display: none; }
 .rund { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 17px; transition: transform 0.15s; }
 .rund:disabled { opacity: 0.5; }
 #ergebnis { left: 50%; bottom: calc(var(--unten) + 58px); transform: translateX(-50%); display: flex; align-items: center; gap: 18px; height: 46px; padding: 0 18px; border-radius: 23px; white-space: nowrap; animation: hoch 0.3s ease-out; }
-#ergebnis button { display: flex; align-items: center; gap: 7px; min-height: 44px; }
+#ergebnis button { display: flex; align-items: center; gap: 7px; min-height: 44px; min-width: 28px; }
+#ergebnis button:disabled { opacity: 0.4; }
 @keyframes hoch { from { opacity: 0; transform: translate(-50%, 20px); } }
 #meldung { left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: min(360px, 80vw); padding: 20px; border-radius: 22px; background: rgba(28, 28, 30, 0.8); }
 #drehen { left: 50%; top: 50%; transform: translate(-50%, 90px); white-space: nowrap; }
 @media (orientation: landscape) { #drehen { display: none; } }
 @media (orientation: portrait) and (pointer: fine) { #drehen { display: none; } }
-@media (orientation: portrait) { #ergebnis { gap: 12px; padding: 0 14px; } #start { top: auto; bottom: calc(var(--unten) + 130px); } #status { bottom: calc(var(--unten) + 58px); } }
+@media (orientation: portrait) { #ergebnis { bottom: calc(var(--unten) + 112px); gap: 12px; padding: 0 14px; } #start { top: auto; bottom: calc(var(--unten) + 176px); } #status { bottom: calc(var(--unten) + 58px); } }
 #menue { position: fixed; z-index: 2; right: var(--rechts); bottom: calc(var(--unten) + 56px); min-width: 240px; padding: 6px; border-radius: 22px; background: rgba(38, 38, 40, 0.82); animation: auf 0.16s ease-out; transform-origin: bottom right; }
 @keyframes auf { from { opacity: 0; transform: scale(0.9); } }
 #menue button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 0 12px; border-radius: 14px; font-size: 16px; text-align: left; }

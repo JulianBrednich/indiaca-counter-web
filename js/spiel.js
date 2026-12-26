@@ -35,9 +35,11 @@ export class RunLog {
     if (flights.length < 6) return []
     const median = (v) => v.sort((a, b) => a - b)[v.length >> 1]
     const usual = median(flights.map((f) => f.duration)), speed = Math.max(median(flights.map((f) => f.speed)), 1e-6)
-    const best = flights
+    const ranked = flights
       .map((f) => ({ t: f.t, score: Math.abs(Math.log(f.duration / usual)) + Math.max(0, Math.log(Math.max(f.speed, 1e-6) / speed)) }))
-      .filter((f) => f.score > 0.4).sort((a, b) => b.score - a.score).slice(0, limit)
+      .sort((a, b) => b.score - a.score)
+    // war nichts wirklich auffällig, trotzdem die drei besten zeigen
+    const best = ranked.slice(0, Math.max(3, Math.min(limit, ranked.filter((f) => f.score > 0.4).length)))
     const ranges = []
     for (const t of best.map((f) => f.t).sort((a, b) => a - b)) {
       if (ranges.length && t - 1.8 <= ranges.at(-1)[1]) ranges.at(-1)[1] = t + 1.4

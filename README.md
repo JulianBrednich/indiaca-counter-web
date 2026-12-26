@@ -7,6 +7,7 @@ Zählt Indiaca-Ballwechsel automatisch mit der Kamera, direkt im Browser. Das Bi
 1. Seite öffnen, Kamera erlauben, Handy quer hinstellen, sodass beide Spieler im Bild sind.
 2. Auf dem iPhone: Teilen, dann „Zum Home-Bildschirm“. So läuft der Zähler im Vollbild und ohne Internet.
 3. ▶ drücken und spielen. Jeder Flug zum anderen Spieler zählt 1. Nach 3 Sekunden ohne Schlag beginnt ein neuer Ballwechsel.
+4. Nach dem Stopp: Highlights oder das ganze Video sichern, mit Flugbahn und Zahl im Bild.
 
 ## Aufbau
 

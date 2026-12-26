@@ -1,27 +1,29 @@
 // Verbindet Bildquelle, Erkennung und Zähler. Entspricht CounterModel.swift.
 import { Detector } from "./erkennung.js"
 import { CAMERAS, openCamera } from "./kamera.js"
-import { Tape, drawCount, drawOverlay } from "./film.js"
+import { Tape, drawCount, drawOverlay, makeReel } from "./film.js"
 import { RunLog } from "./spiel.js"
 import { Sound } from "./ton.js"
 import { RallyCounter } from "./zaehler.js"
 import * as disk from "./speicher.js"
 
 const round = (v) => Math.round(v * 1e4) / 1e4
+const ending = (type) => type.includes("mp4") ? ".mp4" : ".webm"
 const FILM = "film"          // liegt nur bis zum nächsten Start im Speicher
 
 export class CounterModel {
   store = new disk.SessionStore()
-  count = 0; isRecord = false; current = null; fps = 0; ms = 0
+  count = 0; isRecord = false; current = null
   message = null; engine = null           // worauf das Modell rechnet
   isRunning = false; isSaving = false; isVideo = false; isLive = false
   runTime = 0
-  result = null                           // nach dem Stopp, nur mit Video: {film, file, highlights}
+  result = null                           // nach dem Stopp, nur mit Video: {file, highlights, reel}
+  exporting = null                        // Highlights werden gerade geschrieben: Anteil 0…1
   toRate = null                           // gerade beendete Testaufnahme
   recordings = []
   camera = disk.setting("kamera", "front")
   soundOn = disk.setting("ton", true)
-  savesVideo = disk.setting("video", false)
+  films = disk.setting("filmen", true)    // beim Spielen ein Video mit Kasten, Flugbahn und Zahl schreiben
   testMode = disk.setting("testmodus", false)
 
   #detector = new Detector(); #sound = new Sound()
@@ -40,8 +42,8 @@ export class CounterModel {
   }
 
   get isMirrored() { return !this.isVideo && this.camera === "front" }
-  get best() { return this.testMode ? this.store.best : Math.max(this.store.best, this.isRunning && !this.isVideo ? this.count : 0) }
-  get canStart() { return this.isLive && !this.isSaving && !this.message }
+  get best() { return Math.max(this.store.best, this.isRunning && !this.isVideo ? this.count : 0) }
+  get canStart() { return this.isLive && !this.isSaving && !this.message && this.exporting === null }
 
   async load() {
     try { this.engine = await this.#detector.load() } catch (error) { this.message = error.message }
@@ -86,7 +88,7 @@ export class CounterModel {
     this.#stream?.getTracks().forEach((t) => { t.onended = null; t.stop() }); this.#stream = null
     this.#video.pause(); this.#video.onended = this.#video.onerror = null
     if (this.#url) { URL.revokeObjectURL(this.#url); this.#url = null; this.#file = null }
-    this.#lastFrame = 0; this.fps = 0; this.isLive = false; this.isRunning = false
+    this.#lastFrame = 0; this.isLive = false; this.isRunning = false
     this.isVideo = isVideo; this.message = null; this.result = null
     this.#reset(); this.#changed()
     return ++this.#run
@@ -147,7 +149,7 @@ export class CounterModel {
   #show(t, detections, ms, w, h) {
     // Zählen beginnt beim ersten Bild nach dem Start, mit Aufnahme beim ersten Bild, das auch im Video ist
     if (this.#restart && (!this.#test || this.#test.tape === null || this.#test.tape.isRunning)) {
-      this.#restart = false; this.#counter = new RallyCounter(); this.#log = new RunLog()
+      this.#restart = false; this.#counter = new RallyCounter(!this.isVideo && this.camera === "wide"); this.#log = new RunLog()
       if (this.#test) this.#test.start = this.#test.tape ? t - this.#test.tape.position(t) : 0
     }
     const counts = this.isRunning && !this.#restart, before = this.#counter.count
@@ -163,19 +165,17 @@ export class CounterModel {
     this.current = d
     if (d) this.#trail.push({ x: d.x, y: d.y }); else this.#trail.shift()
     if (this.#trail.length > 25) this.#trail.shift()
-    if (this.#lastFrame) this.fps = 0.9 * this.fps + 0.1 / (t - this.#lastFrame)
-    this.ms = this.ms ? 0.95 * this.ms + 0.05 * ms : ms
     this.#lastFrame = t; this.isLive = true
     this.#draw(w, h, d)
 
     if (counts) {
       this.#runStart ??= t; this.runTime = t - this.#runStart
       const record = this.store.best
-      if (rally && !this.testMode) this.#finished(rally)
+      if (rally) this.#finished(rally)
       if (hit) {
-        this.count = this.testMode ? this.#counter.count : this.#log.rally
+        this.count = this.#log.rally
         if (this.count === 1) this.isRecord = false
-        if (!this.testMode && !this.isVideo && record > 0 && this.count > record) this.isRecord = true
+        if (!this.isVideo && record > 0 && this.count > record) this.isRecord = true
         navigator.vibrate?.(20)
         if (this.soundOn) this.#sound.hit(this.count)
       }
@@ -199,13 +199,13 @@ export class CounterModel {
   toggleRun() { if (this.isRunning) this.stop(); else this.start() }
 
   async start() {
-    if (this.isRunning || this.isSaving || !this.#video.videoWidth) return
+    if (this.isRunning || this.isSaving || this.exporting !== null || !this.#video.videoWidth) return
     this.#sound.unlock().catch(() => {})
-    if ((this.testMode || this.savesVideo) && await disk.isFull()) return this.#fail("Zu wenig Speicher frei. Eine Minute Video braucht etwa 100 MB.")
+    if ((this.testMode || this.films) && await disk.isFull()) return this.#fail(`Zu wenig Speicher frei. Eine Minute Video braucht etwa ${this.testMode ? 250 : 100} MB. Das Filmen lässt sich mit dem Kamera-Knopf ausschalten.`)
     try {
       this.result = null; this.#tape = this.#test = null
       if (this.testMode) await this.#startTest()
-      else if (this.savesVideo) {
+      if (this.films) {
         await Tape.clear(FILM)
         const f = this.#filmCanvas; f.width = this.#video.videoWidth; f.height = this.#video.videoHeight
         f.getContext("2d", { alpha: false }).drawImage(this.#video, 0, 0)
@@ -223,32 +223,44 @@ export class CounterModel {
     this.isRunning = false; this.isSaving = true; this.#restart = false; this.#tape = this.#test = null
     this.#changed()
     try {
+      if (last) this.#finished(last)
       if (test) await this.#finishTest(test, fresh, interrupted)
-      else {
-        if (last) this.#finished(last)
-        if (tape) {
-          const video = await tape.finish(), name = "Indiaca " + new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }).replace(",", "").replace(":", "-")
-          this.result = {
-            file: new File([video], name + (tape.type.endsWith("mp4") ? ".mp4" : ".webm"), { type: tape.type }),
-            highlights: fresh ? [] : this.#log.highlights().map(([a, b]) => [tape.position(a), tape.position(b)]),
-          }
+    } catch (error) { this.message = "Die Testaufnahme wurde nicht gespeichert: " + error.message }
+    try {
+      if (tape) {
+        const video = await tape.finish(), name = "Indiaca " + new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }).replace(",", "").replace(":", "-")
+        this.result = {
+          file: new File([video], name + ending(tape.type), { type: tape.type }), reel: null,
+          highlights: fresh ? [] : this.#log.highlights().map(([a, b]) => [tape.position(a), tape.position(b)]),
         }
       }
-    } catch (error) { this.message = "Das Video wurde nicht gespeichert: " + error.message }
+    } catch (error) { this.message = "Das Video konnte nicht geschrieben werden: " + error.message }
     this.isSaving = false
     this.#changed()
+  }
+
+  /** Schreibt die Highlights als eigenes Video. Dauert so lange wie sie selbst. */
+  async makeReel() {
+    const r = this.result
+    if (!r || r.reel || this.exporting !== null) return
+    this.exporting = 0; this.#changed()
+    try {
+      const video = await makeReel(r.file, r.highlights, (part) => { this.exporting = part; this.#changed() })
+      r.reel = new File([video], r.file.name.replace("Indiaca", "Indiaca Highlights").replace(/\.\w+$/, ending(video.type)), { type: video.type })
+    } catch (error) { this.message = "Die Highlights konnten nicht geschrieben werden: " + error.message }
+    this.exporting = null; this.#changed()
   }
 
   /** Ausgewertete Videos zählen nicht für Session und Rekord. */
   #finished(rally) { if (!this.isVideo) this.store.add(rally) }
 
-  // MARK: Testmodus
+  // MARK: Testmodus: alles wie sonst, zusätzlich Rohvideo und Erkennungen behalten
 
   async #startTest() {
     const now = new Date(), two = (n) => String(n).padStart(2, "0")
     const id = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}_${two(now.getHours())}-${two(now.getMinutes())}-${two(now.getSeconds())}`
     const info = { id, date: now.toISOString(), duration: 0, appCount: 0, flights: [], manualCount: null, note: "", completed: false, interrupted: false,
-                   lostFrames: 0, modelMs: null, camera: this.isVideo ? null : this.camera, device: "Web, " + this.engine, system: navigator.userAgent, type: "" }
+                   lostFrames: 0, modelMs: null, fps: null, camera: this.isVideo ? null : this.camera, device: "Web, " + this.engine, system: navigator.userAgent, type: "" }
     let tape = null
     if (this.isVideo) { info.type = this.#file.type || "video/quicktime"; await disk.putPart(id, 0, this.#file) }     // das Original behalten
     else { tape = new Tape(id, this.#stream, 20e6); info.type = tape.type }
@@ -262,6 +274,7 @@ export class CounterModel {
     info.flights = this.#counter.events.map((t) => round(t - start)); info.appCount = info.flights.length
     info.duration = log.times.at(-1); info.interrupted = interrupted; info.completed = true
     info.modelMs = [...log.ms].sort((a, b) => a - b)[log.ms.length >> 1]
+    if (info.duration > 0) info.fps = (log.times.length - 1) / (info.duration - log.times[0])
     const recording = { id: info.id, info, log }
     await disk.saveRecording(recording)                   // zuerst die Zahlen sichern, dann das Video abschließen
     try { await tape?.finish() } finally { await this.#refresh(); this.toRate = recording }
@@ -278,7 +291,7 @@ export class CounterModel {
     this.camera = camera; disk.setSetting("kamera", camera)
     await this.startCamera()
   }
-  toggle(name, key) { this[name] = !this[name]; disk.setSetting(key, this[name]); if (name === "testMode") this.#reset(); this.#changed() }
+  toggle(name, key) { this[name] = !this[name]; disk.setSetting(key, this[name]); this.#changed() }
   dismissMessage() { this.message = null; this.#changed() }
   closeResult() { this.result = null; this.#changed() }
 }

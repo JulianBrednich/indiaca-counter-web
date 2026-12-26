@@ -49,6 +49,41 @@ export class Tape {
   static clear(id) { return deleteVideo(id).catch(() => {}) }
 }
 
+/** Schreibt die Ausschnitte [von, bis] eines Films als neues Video. Der Browser kann nur in Echtzeit aufnehmen. */
+export async function makeReel(file, ranges, progress) {
+  const url = URL.createObjectURL(file), v = document.createElement("video"), canvas = document.createElement("canvas")
+  Object.assign(v, { muted: true, playsInline: true, preload: "auto", className: "verborgen" }); document.body.append(v)
+  const event = (name) => new Promise((ok, no) => { v.addEventListener(name, ok, { once: true }); v.addEventListener("error", () => no(new Error("Das Video ist nicht lesbar.")), { once: true }) })
+  let running = true, recorder
+  try {
+    const ready = event("loadedmetadata"); v.src = url; await ready
+    canvas.width = v.videoWidth; canvas.height = v.videoHeight
+    const c = canvas.getContext("2d", { alpha: false }), total = ranges.reduce((a, [from, to]) => a + to - from, 0), parts = []
+    const draw = () => { if (!running) return; c.drawImage(v, 0, 0); v.requestVideoFrameCallback(draw) }
+    v.requestVideoFrameCallback(draw)
+    recorder = new MediaRecorder(canvas.captureStream(60), { mimeType: TYPES.find((t) => MediaRecorder.isTypeSupported(t)), videoBitsPerSecond: 14e6 })
+    recorder.ondataavailable = ({ data }) => { if (data.size) parts.push(data) }
+    let before = 0
+    for (const [from, to] of ranges) {
+      const there = event("seeked"); v.currentTime = from; await there
+      c.drawImage(v, 0, 0)
+      await v.play()
+      if (recorder.state === "inactive") recorder.start(1000); else recorder.resume()
+      while (v.currentTime < to && !v.ended) {
+        if (document.hidden) throw new Error("Bitte die Seite dabei offen lassen.")
+        progress(Math.min(1, (before + Math.max(0, v.currentTime - from)) / total)); await new Promise((r) => setTimeout(r, 40))
+      }
+      recorder.pause(); v.pause(); before += to - from       // Springen nicht mitfilmen
+    }
+    await new Promise((ok) => { recorder.onstop = ok; recorder.stop() })
+    return new Blob(parts, { type: recorder.mimeType.split(";")[0] })
+  } finally {
+    running = false
+    if (recorder && recorder.state !== "inactive") recorder.stop()
+    v.pause(); v.removeAttribute("src"); v.load(); v.remove(); URL.revokeObjectURL(url)
+  }
+}
+
 /** Kasten um das Indiaca und seine letzte Flugbahn. */
 export function drawOverlay(c, width, height, d, trail) {
   const u = height / 1080

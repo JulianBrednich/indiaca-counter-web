@@ -1,7 +1,7 @@
 // Führt das YOLO-Modell in einem eigenen Thread aus: auf der Grafikeinheit (WebGPU), sonst auf dem Prozessor.
 import * as ort from "../ort/ort.webgpu.min.mjs"
 
-const W = 640, H = 384, MIN_CONFIDENCE = 0.1, MAX_OVERLAP = 0.5
+const W = 640, H = 384, MIN_CONFIDENCE = 0.25, MAX_OVERLAP = 0.5
 let session, name
 
 async function load(forceCpu) {
