@@ -1,5 +1,5 @@
 // Hält die ganze App offline bereit. Die Liste und die Version schreibt bauen.sh.
-const VERSION = "indiaca-aa09896515", FILES = ["./", "README.md", "ansagen/100.m4a", "ansagen/1000.m4a", "ansagen/10000.m4a", "ansagen/200.m4a", "ansagen/2000.m4a", "ansagen/300.m4a", "ansagen/3000.m4a", "ansagen/400.m4a", "ansagen/4000.m4a", "ansagen/50.m4a", "ansagen/500.m4a", "ansagen/5000.m4a", "ansagen/600.m4a", "ansagen/6000.m4a", "ansagen/700.m4a", "ansagen/7000.m4a", "ansagen/800.m4a", "ansagen/8000.m4a", "ansagen/900.m4a", "ansagen/9000.m4a", "ansagen/liste.json", "ansagen/platzhalter.wav", "icons/180.png", "icons/192.png", "icons/512.png", "index.html", "js/app.js", "js/erkennung.js", "js/film.js", "js/kamera.js", "js/modell.js", "js/speicher.js", "js/spiel.js", "js/ton.js", "js/worker.js", "js/zaehler.js", "manifest.webmanifest", "modell/indiaca.onnx", "ort/ort-wasm-simd-threaded.jsep.mjs", "ort/ort-wasm-simd-threaded.jsep.wasm", "ort/ort-wasm-simd-threaded.mjs", "ort/ort-wasm-simd-threaded.wasm", "ort/ort.all.min.mjs", "ort/ort.wasm.min.mjs", "stil.css"]
+const VERSION = "indiaca-7daaad64ef", FILES = ["./", "README.md", "ansagen/100.m4a", "ansagen/1000.m4a", "ansagen/10000.m4a", "ansagen/200.m4a", "ansagen/2000.m4a", "ansagen/300.m4a", "ansagen/3000.m4a", "ansagen/400.m4a", "ansagen/4000.m4a", "ansagen/50.m4a", "ansagen/500.m4a", "ansagen/5000.m4a", "ansagen/600.m4a", "ansagen/6000.m4a", "ansagen/700.m4a", "ansagen/7000.m4a", "ansagen/800.m4a", "ansagen/8000.m4a", "ansagen/900.m4a", "ansagen/9000.m4a", "ansagen/liste.json", "ansagen/platzhalter.wav", "icons/180.png", "icons/192.png", "icons/512.png", "index.html", "js/app.js", "js/erkennung.js", "js/film.js", "js/gpu.js", "js/kamera.js", "js/modell.js", "js/speicher.js", "js/spiel.js", "js/ton.js", "js/worker.js", "js/zaehler.js", "manifest.webmanifest", "modell/indiaca.bin", "modell/indiaca.json", "stil.css"]
 
 self.addEventListener("install", (e) => e.waitUntil((async () => {
   const cache = await caches.open(VERSION)
@@ -7,10 +7,22 @@ self.addEventListener("install", (e) => e.waitUntil((async () => {
   await self.skipWaiting()
 })()))
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
-  for (const name of await caches.keys()) if (name.startsWith("indiaca-") && name !== VERSION) await caches.delete(name)
+  let broken = false
+  for (const name of await caches.keys()) if (name.startsWith("indiaca-") && name !== VERSION) {
+    // Fassungen mit dieser Datei stürzen auf iPhones ab. Offene Seiten sofort durch die neue ersetzen.
+    broken ||= !!(await (await caches.open(name)).match("ort/ort-wasm-simd-threaded.jsep.wasm") ?? await (await caches.open(name)).match("ort/ort.webgpu.min.mjs"))
+    await caches.delete(name)
+  }
   await self.clients.claim()
+  if (broken) for (const page of await self.clients.matchAll({ type: "window" })) page.navigate(page.url).catch(() => {})
 })()))
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || !e.request.url.startsWith(self.registration.scope)) return
-  e.respondWith((async () => (await (await caches.open(VERSION)).match(e.request, { ignoreSearch: true })) ?? fetch(e.request))())
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION), known = await cache.match(e.request, { ignoreSearch: true })
+    if (known) return known
+    const answer = await fetch(e.request)
+    if (answer.status === 200 && /\/ort\/|\.onnx$/.test(e.request.url)) e.waitUntil(cache.put(e.request, answer.clone()))
+    return answer
+  })())
 })

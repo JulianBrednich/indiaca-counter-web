@@ -15,7 +15,7 @@ export async function availableCameras() {
 
 export async function openCamera(camera) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("Hier ist keine Kamera verfügbar. Du kannst stattdessen ein Video auswerten.")
-  const video = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } }
+  const video = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }      // das Modell sieht 640×384, mehr kostet nur Speicher
   if (camera === "wide" && !known) (await ask({ video: { facingMode: "environment" } })).getTracks().forEach((t) => t.stop())
   if (camera === "wide" && !known) await availableCameras()
   if (camera === "wide" && known?.wide) video.deviceId = { exact: known.wide }

@@ -11,7 +11,7 @@ Zählt Indiaca-Ballwechsel automatisch mit der Kamera, direkt im Browser. Das Bi
 
 ## Aufbau
 
-Ohne Framework und ohne Build-Schritt. `js/app.js` ist die Oberfläche, `js/modell.js` der Ablauf, `js/worker.js` die Erkennung (YOLO11n mit onnxruntime-web, WebGPU oder Prozessor), `js/zaehler.js` und `js/spiel.js` die Zähllogik.
+Ohne Framework und ohne Build-Schritt. `js/app.js` ist die Oberfläche, `js/modell.js` der Ablauf, `js/worker.js` die Erkennung (YOLO11n, auf der Grafikeinheit mit `js/gpu.js`, sonst mit onnxruntime-web auf dem Prozessor), `js/zaehler.js` und `js/spiel.js` die Zähllogik.
 
 `bauen.sh` nach jeder Änderung ausführen: Es erneuert die Version für den Offline-Betrieb.
 

@@ -7,8 +7,8 @@ export class Detector {
   #canvas = Object.assign(document.createElement("canvas"), { width: W, height: H })
   #context = this.#canvas.getContext("2d", { willReadFrequently: true, alpha: false })
 
-  /** Liefert, worauf gerechnet wird. */
-  async load() { return (await this.#ask({ load: true, cpu: new URLSearchParams(location.search).has("prozessor") })).ready }
+  /** Liefert, worauf gerechnet wird und wie lange ein Bild etwa dauert. */
+  load() { return this.#ask({ load: true, cpu: new URLSearchParams(location.search).has("prozessor") }) }
 
   /** Wie beim Training: ganzes Bild einpassen, nichts verzerren, Rand grau. */
   async detect(image, width, height) {

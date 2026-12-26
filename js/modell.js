@@ -46,7 +46,11 @@ export class CounterModel {
   get canStart() { return this.isLive && !this.isSaving && !this.message && this.exporting === null }
 
   async load() {
-    try { this.engine = await this.#detector.load() } catch (error) { this.message = error.message }
+    try {
+      const { ready, ms } = await this.#detector.load()
+      this.engine = ready
+      if (ms > 100) this.message = "Dieses Gerät rechnet zu langsam, um zuverlässig zu zählen. Auf dem iPhone hilft meist ein Update auf iOS 26 oder neuer."
+    } catch (error) { this.message = error.message }
     this.#changed()
   }
 
@@ -201,7 +205,7 @@ export class CounterModel {
   async start() {
     if (this.isRunning || this.isSaving || this.exporting !== null || !this.#video.videoWidth) return
     this.#sound.unlock().catch(() => {})
-    if ((this.testMode || this.films) && await disk.isFull()) return this.#fail(`Zu wenig Speicher frei. Eine Minute Video braucht etwa ${this.testMode ? 250 : 100} MB. Das Filmen lässt sich mit dem Kamera-Knopf ausschalten.`)
+    if ((this.testMode || this.films) && await disk.isFull()) return this.#fail(`Zu wenig Speicher frei. Eine Minute Video braucht etwa ${this.testMode ? 140 : 60} MB. Das Filmen lässt sich mit dem Kamera-Knopf ausschalten.`)
     try {
       this.result = null; this.#tape = this.#test = null
       if (this.testMode) await this.#startTest()
@@ -209,7 +213,7 @@ export class CounterModel {
         await Tape.clear(FILM)
         const f = this.#filmCanvas; f.width = this.#video.videoWidth; f.height = this.#video.videoHeight
         f.getContext("2d", { alpha: false }).drawImage(this.#video, 0, 0)
-        this.#tape = new Tape(FILM, f.captureStream(60), 14e6); this.#tape.start()
+        this.#tape = new Tape(FILM, f.captureStream(60), 8e6); this.#tape.start()
       }
       this.#reset(); this.#runStart = null; this.runTime = 0
       this.#restart = true; this.isRunning = true
@@ -263,7 +267,7 @@ export class CounterModel {
                    lostFrames: 0, modelMs: null, fps: null, camera: this.isVideo ? null : this.camera, device: "Web, " + this.engine, system: navigator.userAgent, type: "" }
     let tape = null
     if (this.isVideo) { info.type = this.#file.type || "video/quicktime"; await disk.putPart(id, 0, this.#file) }     // das Original behalten
-    else { tape = new Tape(id, this.#stream, 20e6); info.type = tape.type }
+    else { tape = new Tape(id, this.#stream, 10e6); info.type = tape.type }
     await disk.saveRecording({ id, info, log: null })
     tape?.start()
     this.#test = { info, tape, start: 0, log: { times: [], dets: [], ms: [] } }
