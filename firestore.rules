@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /sessions/{id} {
+      // Jeder darf lesen. Ändern und löschen darf nur das Gerät, das die Session angelegt hat.
+      allow read: if true;
+      allow create: if valid();
+      allow update: if valid() && resource.data.owner == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+
+      function valid() {
+        let d = request.resource.data;
+        return request.auth != null && d.owner == request.auth.uid
+          && d.keys().hasAll(['owner', 'name', 'created', 'players', 'rallies']) && d.keys().size() == 5
+          && d.name is string && d.name.size() <= 60
+          && d.created is int
+          && d.players is string && d.players.size() <= 1000
+          && d.rallies is string && d.rallies.size() <= 200000;
+      }
+    }
+  }
+}

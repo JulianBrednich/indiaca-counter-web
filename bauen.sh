@@ -14,7 +14,7 @@ python3 - <<'P'
 import hashlib, json, os, re
 names = sorted(f for f in os.listdir("ansagen") if re.fullmatch(r"\d+(und)?\.(m4a|mp3|wav|caf)", f))
 json.dump(names, open("ansagen/liste.json", "w"))
-files = sorted(os.path.relpath(os.path.join(d, f), ".") for d, _, fs in os.walk(".") if not d.startswith("./.") for f in fs if not f.startswith(".") and f not in ("sw.js", "bauen.sh"))
+files = sorted(os.path.relpath(os.path.join(d, f), ".") for d, _, fs in os.walk(".") if not d.startswith("./.") for f in fs if not f.startswith(".") and f not in ("sw.js", "bauen.sh", "firestore.rules"))
 later = [f for f in files if f.startswith("ort/") or f.endswith(".onnx")]       # nur ohne Grafikeinheit nötig, lädt sw.js bei Bedarf
 h = hashlib.sha256()
 for f in files: h.update(f.encode()); h.update(open(f, "rb").read())

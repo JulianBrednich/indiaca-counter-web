@@ -1,6 +1,8 @@
 // Oberfläche. Entspricht ContentView, SessionViews und TestViews der App.
 import { CAMERAS, availableCameras } from "./kamera.js"
 import { CounterModel } from "./modell.js"
+import { records } from "./rekorde.js"
+import { canShare, loadShared, sync } from "./teilen.js"
 import { average, best, dayTitle, loadVideo, newSession, title } from "./speicher.js"
 
 const $ = (id) => document.getElementById(id)
@@ -50,7 +52,7 @@ function render() {
   }
   setText("rekord-text", m.isRecord ? "Neuer Rekord" : "Rekord " + m.best)
   $("rekord").classList.toggle("gold", m.isRecord)
-  setText("session-text", m.store.active ? title(m.store.active) : "Session wählen")
+  setText("session-text", m.store.active ? title(m.store.active) : "Spiel wählen")
   $("session").disabled = m.isRunning || busy
 
   $("punkt").classList.toggle("an", !!m.current); $("punkt").hidden = m.isSaving; $("warten").hidden = !m.isSaving && !!m.engine
@@ -133,7 +135,8 @@ toggleMenu("kamera", async () => (await availableCameras()).map((c) => ({ text: 
 toggleMenu("mehr", () => [
   { text: "Testmodus", symbol: "s-test", checked: model.testMode, action: () => model.toggle("testMode", "testmodus") },
   model.testMode && { text: "Testaufnahmen", symbol: "s-liste", action: () => openSheet(recordingList) },
-  { text: "Sessions", symbol: "s-leute", action: () => openSheet(sessionList) },
+  { text: "Spiele", symbol: "s-leute", action: () => openSheet(sessionList) },
+  canShare && { text: "Rekorde von allen", symbol: "s-pokal", action: openRecords },
   { text: "Video auswerten", symbol: "s-film", action: () => $("datei").click() },
   !isInstalled() && { text: "Als App installieren", symbol: "s-teilen", action: () => openSheet(installView) },
 ])
@@ -175,7 +178,7 @@ function confirmDelete(question, action) {
 function installView() {
   const apple = /iPhone|iPad/.test(navigator.userAgent)
   return { title: "Als App installieren", right: done(), body: group(null, h("div", { class: "zeile text" }, apple
-    ? "Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Dann läuft der Zähler im Vollbild, auch ohne Internet, und Safari löscht deine Sessions nicht nach ein paar Wochen ohne Besuch."
+    ? "Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Dann läuft der Zähler im Vollbild, auch ohne Internet, und Safari löscht deine Spiele nicht nach ein paar Wochen ohne Besuch."
     : "Öffne das Menü deines Browsers und wähle „App installieren“ oder „Zum Startbildschirm hinzufügen“. Dann läuft der Zähler im Vollbild und auch ohne Internet.")) }
 }
 
@@ -188,14 +191,14 @@ function sessionList() {
     h("span", { class: "titel" }, h("b", {}, name), detail ? h("small", {}, detail) : null),
     record ? h("span", { class: "wert", "aria-label": "Rekord " + record }, icon("s-pokal"), record) : null, more ? icon("s-weiter") : null)
   return {
-    title: "Sessions", right: done(),
-    left: h("button", { "aria-label": "Neue Session", onclick: () => push(() => sessionForm(newSession(), true)) }, icon("s-plus")),
+    title: "Spiele", right: done(),
+    left: h("button", { "aria-label": "Neues Spiel", onclick: () => push(() => sessionForm({ ...newSession(), share: canShare }, true)) }, icon("s-plus")),
     body: [
-      group(null, row("Ohne Session", "Nur der Rekord wird gemerkt", store.freeBest, !store.active, () => { store.activate(null); closeSheet() }),
-        store.freeBest > 0 && !store.active ? h("button", { class: "zeile gefahr", onclick: () => confirmDelete("Rekord ohne Session löschen?", () => { store.setFreeBest(0); showPage() }) }, "Rekord löschen") : []),
-      group("Sessions", store.sessions.length
+      group(null, row("Ohne Spiel", "Nur der Rekord wird gemerkt", store.freeBest, !store.active, () => { store.activate(null); closeSheet() }),
+        store.freeBest > 0 && !store.active ? h("button", { class: "zeile gefahr", onclick: () => confirmDelete("Rekord ohne Spiel löschen?", () => { store.setFreeBest(0); showPage() }) }, "Rekord löschen") : []),
+      group("Spiele", store.sessions.length
         ? store.sessions.map((s) => row(title(s), s.players.join(", "), best(s), s.id === store.activeID, () => push(() => sessionView(s.id)), true))
-        : h("div", { class: "zeile text" }, "Lege eine Session an, um alle Ballwechsel zu notieren.")),
+        : h("div", { class: "zeile text" }, "Lege ein Spiel an, um alle Ballwechsel zu notieren.")),
     ],
   }
 }
@@ -207,9 +210,9 @@ function sessionView(id) {
   return {
     title: title(s), right: h("button", { onclick: () => push(() => sessionForm(structuredClone(s), false)) }, "Bearbeiten"),
     body: [
-      group(null, s.players.length ? fact("Spieler", s.players.join(", ")) : [], fact("Rekord", top), fact("Ballwechsel", s.rallies.length),
+      group(null, s.players.length ? fact("Spieler", s.players.join(", ")) : [], canShare ? fact("Öffentlich geteilt", s.share ? "Ja" : "Nein") : [], fact("Rekord", top), fact("Ballwechsel", s.rallies.length),
         fact("Durchschnitt", average(s).toLocaleString("de-DE", { maximumFractionDigits: 1 })),
-        store.activeID !== id ? h("button", { class: "zeile blau", onclick: () => { store.activate(id); closeSheet() } }, "Mit dieser Session spielen") : []),
+        store.activeID !== id ? h("button", { class: "zeile blau", onclick: () => { store.activate(id); closeSheet() } }, "Dieses Spiel fortsetzen") : []),
       s.rallies.length > 1 ? group(null, h("div", { class: "balken", role: "img", "aria-label": "Länge aller Ballwechsel" },
         s.rallies.map((r) => h("i", { class: r.length === top ? "hoechster" : "", style: `height:${100 * r.length / top}%` })))) : null,
       group("Ballwechsel", s.rallies.length ? s.rallies.toReversed().map((r) => h("div", { class: "zeile" },
@@ -217,7 +220,7 @@ function sessionView(id) {
         h("button", { class: "blass", "aria-label": `Ballwechsel mit ${r.length} Schlägen löschen`, onclick: () => confirmDelete(`Ballwechsel mit ${r.length} Schlägen löschen?`, () => {
           store.save({ ...s, rallies: s.rallies.filter((x) => x.id !== r.id) }); showPage() }) }, icon("s-x"))))
         : h("div", { class: "zeile text" }, "Noch keine Ballwechsel")),
-      group(null, h("button", { class: "zeile gefahr", onclick: () => confirmDelete(`„${title(s)}“ mit allen Ballwechseln löschen?`, () => { store.delete(id); goBack() }) }, "Session löschen")),
+      group(null, h("button", { class: "zeile gefahr", onclick: () => confirmDelete(`„${title(s)}“ mit allen Ballwechseln löschen?`, () => { store.delete(id); goBack() }) }, "Spiel löschen")),
     ],
   }
 }
@@ -229,7 +232,7 @@ function sessionForm(s, isNew) {
     if (isNew) { model.store.activate(s.id); closeSheet() } else goBack()
   }
   return {
-    title: isNew ? "Neue Session" : "Session bearbeiten",
+    title: isNew ? "Neues Spiel" : "Spiel bearbeiten",
     left: h("button", { onclick: goBack }, "Abbrechen"), right: h("button", { class: "fett", onclick: save }, isNew ? "Anlegen" : "Speichern"),
     body: [
       group("Name", h("input", { class: "zeile", value: s.name, placeholder: dayTitle(s), "aria-label": "Name", oninput: (e) => { s.name = e.target.value } })),
@@ -237,8 +240,55 @@ function sessionForm(s, isNew) {
         h("input", { value: p, placeholder: "Spieler " + (i + 1), "aria-label": "Spieler " + (i + 1), autocomplete: "off", oninput: (e) => { s.players[i] = e.target.value } }),
         h("button", { class: "blass", "aria-label": "Spieler entfernen", onclick: () => { s.players.splice(i, 1); showPage() } }, icon("s-x")))),
         h("button", { class: "zeile blau", onclick: () => { s.players.push(""); showPage(); [...sheet.querySelectorAll("input")].at(-1).focus() } }, "Spieler hinzufügen")),
-    ],
+      canShare ? [group(null, h("label", { class: "zeile" }, h("span", { class: "titel" }, "Öffentlich teilen"),
+        h("input", { type: "checkbox", class: "schalter", role: "switch", checked: !!s.share, onchange: (e) => { s.share = e.target.checked } }))),
+        h("p", { class: "fuss" }, "Ist das an, kann jeder im Internet die Spielernamen, den Namen des Spiels und alle Ballwechsel sehen. Nehmt am besten Spitznamen und fragt eure Mitspieler. Videos werden nie geteilt. Ausschalten löscht das Spiel wieder aus der Übersicht.")] : [],
+    ].flat(),
   }
+}
+
+// MARK: Rekorde von allen
+
+let shared = null                            // geteilte Sessions, null = noch nicht geladen
+let sharedError = null
+async function openRecords() {
+  shared = sharedError = null; openSheet(recordList)
+  try { await sync(model.store); shared = await loadShared() } catch (error) { console.warn(error); sharedError = "Die Rekorde konnten nicht geladen werden. Bist du mit dem Internet verbunden?" }
+  if (sheet.open && pages[0] === recordList) showPage()
+}
+const date = (d) => new Date(d).toLocaleDateString("de-DE", { dateStyle: "medium" })
+const list = (names) => new Intl.ListFormat("de", { type: "conjunction" }).format(names)
+const trophy = (n) => h("span", { class: "wert", "aria-label": "Rekord " + n }, icon("s-pokal"), n)
+const entry = (name, detail, record, action) => h(action ? "button" : "div", { class: "zeile", onclick: action ?? (() => {}) },
+  h("span", { class: "titel" }, h("b", {}, name), h("small", {}, detail)), trophy(record), action ? icon("s-weiter") : null)
+
+function recordList() {
+  const page = { title: "Rekorde von allen", right: done() }
+  if (!shared) return { ...page, body: h("p", { class: "leer", role: "status" }, sharedError ?? "Wird geladen") }
+  if (!shared.length) return { ...page, body: h("p", { class: "leer" }, "Noch hat niemand ein Spiel geteilt.") }
+  const { players, teams } = records(shared)
+  return { ...page, body: [
+    players.length ? group("Spieler", players.map((p) => entry(p.name, (p.best.mates.length ? "mit " + list(p.best.mates) + ", " : "") + date(p.best.date), p.best.length, () => push(() => playerView(p))))) : null,
+    teams.length ? group("Teams", teams.map((t) => entry(list(t.names), date(t.best.date), t.best.length, () => push(() => sharedView(t.best.session))))) : null,
+    group("Letzte Spiele", shared.slice(0, 50).map((s) => entry(title(s), list(s.players), best(s), () => push(() => sharedView(s))))),
+  ] }
+}
+
+function playerView(p) {
+  return { title: p.name, right: done(), body: [
+    group(null, fact("Persönlicher Rekord", p.best.length), p.best.mates.length ? fact("Aufgestellt mit", list(p.best.mates)) : [], fact("Am", date(p.best.date)), fact("Ballwechsel insgesamt", p.rallies),
+      h("button", { class: "zeile blau", onclick: () => push(() => sharedView(p.best.session)) }, "Spiel ansehen")),
+    group("Rekorde mit anderen", p.teams.filter((t) => t.mates.length).map((t) => entry(list(t.mates), date(t.best.date), t.best.length, () => push(() => sharedView(t.best.session))))),
+  ] }
+}
+
+function sharedView(s) {
+  const top = best(s)
+  return { title: title(s), right: done(), body: [
+    group(null, s.players.length ? fact("Spieler", list(s.players)) : [], fact("Rekord", top), fact("Ballwechsel", s.rallies.length), fact("Durchschnitt", average(s).toLocaleString("de-DE", { maximumFractionDigits: 1 }))),
+    group("Ballwechsel", s.rallies.toReversed().map((r) => h("div", { class: "zeile" }, h("b", { class: "schlaege" }, r.length), r.length === top ? icon("s-pokal") : null,
+      h("span", { class: "wert" }, `${clock(r.duration)} min`), h("span", { class: "blass" }, time(r.date))))),
+  ] }
 }
 
 // MARK: Testaufnahmen
@@ -305,6 +355,8 @@ document.addEventListener("visibilitychange", () => {
 
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js")
 navigator.storage?.persist?.()
+model.store.onChange = () => sync(model.store)
+addEventListener("online", () => sync(model.store)); sync(model.store)
 keepAwake(); render()
 const query = new URLSearchParams(location.search)          // zum Testen: ?auswerten=/pfad/film.mp4 (nur vom selben Server)
 if (query.has("auswerten")) {

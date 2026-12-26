@@ -1,6 +1,6 @@
 # Indiaca Counter
 
-Zählt Indiaca-Ballwechsel automatisch mit der Kamera, direkt im Browser. Das Bild verlässt das Gerät nicht: Erkennung, Videos und Sessions bleiben auf dem Handy.
+Zählt Indiaca-Ballwechsel automatisch mit der Kamera, direkt im Browser. Bild und Videos verlassen das Gerät nicht. Von Spielen, bei denen „Öffentlich teilen“ an ist, werden Namen und Ballwechsel in einem Online-Speicher veröffentlicht.
 
 ## Benutzen
 
@@ -11,7 +11,7 @@ Zählt Indiaca-Ballwechsel automatisch mit der Kamera, direkt im Browser. Das Bi
 
 ## Aufbau
 
-Ohne Framework und ohne Build-Schritt. `js/app.js` ist die Oberfläche, `js/modell.js` der Ablauf, `js/erkennung.js` die Erkennung (YOLO11n, auf der Grafikeinheit mit `js/gpu.js`, sonst mit onnxruntime-web auf dem Prozessor in `js/worker.js`), `js/zaehler.js` und `js/spiel.js` die Zähllogik.
+Ohne Framework und ohne Build-Schritt. `js/app.js` ist die Oberfläche, `js/modell.js` der Ablauf, `js/erkennung.js` die Erkennung (YOLO11n, auf der Grafikeinheit mit `js/gpu.js`, sonst mit onnxruntime-web auf dem Prozessor in `js/worker.js`), `js/zaehler.js` und `js/spiel.js` die Zähllogik, `js/teilen.js` und `js/rekorde.js` das Teilen und die Rekorde (Firebase, Zugang in `js/online.js`, Regeln in `firestore.rules`).
 
 `bauen.sh` nach jeder Änderung ausführen: Es erneuert die Version für den Offline-Betrieb.
 

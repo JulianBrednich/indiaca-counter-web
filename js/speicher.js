@@ -10,6 +10,7 @@ export class SessionStore {
   sessions = setting("sessions", [])
   activeID = setting("session", null)
   freeBest = setting("rekord", 0)             // ohne Session
+  onChange = null                             // nach jeder Änderung an einer Session
 
   get active() { return this.sessions.find((s) => s.id === this.activeID) ?? null }
   get best() { return this.active ? best(this.active) : this.freeBest }
@@ -18,12 +19,12 @@ export class SessionStore {
   save(session) {
     const i = this.sessions.findIndex((s) => s.id === session.id)
     if (i < 0) this.sessions.unshift(session); else this.sessions[i] = session
-    setSetting("sessions", this.sessions)
+    setSetting("sessions", this.sessions); this.onChange?.()
   }
   delete(id) {
     this.sessions = this.sessions.filter((s) => s.id !== id)
     if (this.activeID === id) this.activate(null)
-    setSetting("sessions", this.sessions)
+    setSetting("sessions", this.sessions); this.onChange?.()
   }
   add(rally) {
     const s = this.active
