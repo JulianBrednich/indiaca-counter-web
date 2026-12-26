@@ -4,10 +4,10 @@
 // Eine Erkennung ist {x, y, w, h, c}: Mittelpunkt, Größe (0…1, Ursprung oben links) und Sicherheit.
 
 const PARAMS = {
-  confStart: 0.5, confKeep: 0.25, maxSpeed: 2.5, gate: 0.05, lostAfter: 0.7,
+  confStart: 0.5, confKeep: 0.25, near: 0.10, maxSpeed: 2.5, gate: 0.05, lostAfter: 0.7,
   swing: 0.10, minSpeed: 0.20, window: 0.35, minInterval: 0.15,
   staticRadius: 0.02, staticAfter: 1.0, staticGap: 0.2, staticForget: 4.0,
-  carryAfter: 2.0, freeWindow: 0.2, freeSpeed: 5.0, freeGravity: 8.0, maxGravity: 50.0, freeError: 0.08, freeTime: 0.06,
+  carryAfter: 2.0, freeWindow: 0.2, freeSpeed: 5.0, freeGravity: 8.0, maxGravity: 70.0, freeError: 0.08, freeTime: 0.06,
   steepSpeed: 1.5, steepGravity: 20.0, steepTime: 0.2, confFlight: 0.6,
 }
 const WIDE = { ...PARAMS, swing: 0.07 }          // Weitwinkel 0,5×: alles ist kleiner im Bild
@@ -41,7 +41,8 @@ export class RallyCounter {
       const pos = this.#pos, vel = this.#vel, dt = Math.max(t - this.#time, 1e-3)
       const px = pos.x + vel.x * dt, py = pos.y + vel.y * dt
       for (const d of detections) {
-        if (d.c < this.#p.confKeep || Math.hypot(d.x - pos.x, d.y * aspect - pos.y) >= this.#p.gate + this.#p.maxSpeed * dt) continue
+        const far = Math.hypot(d.x - pos.x, d.y * aspect - pos.y)
+        if (far >= this.#p.gate + this.#p.maxSpeed * dt || d.c < (far < this.#p.near ? this.#p.confKeep : this.#p.confStart)) continue
         const score = d.c - 2 * Math.hypot(d.x - px, d.y * aspect - py)
         if (score > top) { top = score; best = d }
       }
