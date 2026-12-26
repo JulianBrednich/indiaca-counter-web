@@ -1,0 +1,17 @@
+# Indiaca Counter
+
+Zählt Indiaca-Ballwechsel automatisch mit der Kamera, direkt im Browser. Das Bild verlässt das Gerät nicht: Erkennung, Videos und Sessions bleiben auf dem Handy.
+
+## Benutzen
+
+1. Seite öffnen, Kamera erlauben, Handy quer hinstellen, sodass beide Spieler im Bild sind.
+2. Auf dem iPhone: Teilen, dann „Zum Home-Bildschirm“. So läuft der Zähler im Vollbild und ohne Internet.
+3. ▶ drücken und spielen. Jeder Flug zum anderen Spieler zählt 1. Nach 3 Sekunden ohne Schlag beginnt ein neuer Ballwechsel.
+
+## Aufbau
+
+Ohne Framework und ohne Build-Schritt. `js/app.js` ist die Oberfläche, `js/modell.js` der Ablauf, `js/worker.js` die Erkennung (YOLO11n mit onnxruntime-web, WebGPU oder Prozessor), `js/zaehler.js` und `js/spiel.js` die Zähllogik.
+
+`bauen.sh` nach jeder Änderung ausführen: Es erneuert die Version für den Offline-Betrieb.
+
+Das Modell wurde mit [Ultralytics YOLO11](https://github.com/ultralytics/ultralytics) trainiert (AGPL-3.0). onnxruntime-web steht unter MIT.
