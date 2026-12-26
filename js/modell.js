@@ -1,7 +1,7 @@
 // Verbindet Bildquelle, Erkennung und Zähler. Entspricht CounterModel.swift.
 import { Detector } from "./erkennung.js"
 import { CAMERAS, openCamera } from "./kamera.js"
-import { Tape, drawCount, drawOverlay, makeReel } from "./film.js"
+import { FilmRoll, Tape, drawCount, drawOverlay, makeReel } from "./film.js"
 import { RunLog } from "./spiel.js"
 import { Sound } from "./ton.js"
 import { RallyCounter } from "./zaehler.js"
@@ -9,7 +9,6 @@ import * as disk from "./speicher.js"
 
 const round = (v) => Math.round(v * 1e4) / 1e4
 const ending = (type) => type.includes("mp4") ? ".mp4" : ".webm"
-const FILM = "film"          // liegt nur bis zum nächsten Start im Speicher
 
 export class CounterModel {
   store = new disk.SessionStore()
@@ -31,13 +30,13 @@ export class CounterModel {
   #frame = document.createElement("canvas"); #filmCanvas = document.createElement("canvas")
   #trail = []; #counter = new RallyCounter(); #log = new RunLog()
   #restart = false; #busy = false; #waiting = null; #run = 0; #lastFrame = 0; #runStart = null; #stream = null; #url = null; #file = null
-  #tape = null; #test = null; #shown = 0; #skipped = 0; #seen = 0
+  #films = null; #test = null; #shown = 0; #skipped = 0; #seen = 0
 
   /** @param changed wird aufgerufen, wenn die Oberfläche neu gezeichnet werden soll */
   constructor(video, view, changed) {
     this.#video = video; this.#view = view; this.#changed = changed
     if (!(this.camera in CAMERAS)) this.camera = "front"
-    Tape.clear(FILM)
+    FilmRoll.clear()
     this.#refresh()
   }
 
@@ -133,7 +132,7 @@ export class CounterModel {
     this.#shown = presented
     if (this.#seen < 20) return
     const lost = this.#skipped / this.#seen, v = this.#video
-    if (lost > (this.#tape ? 0.6 : 0.05)) v.playbackRate = Math.max(0.1, v.playbackRate * (lost > 0.4 ? 0.6 : 0.85))
+    if (lost > (this.#films ? 0.6 : 0.05)) v.playbackRate = Math.max(0.1, v.playbackRate * (lost > 0.4 ? 0.6 : 0.85))
     else if (lost === 0) v.playbackRate = Math.min(1, v.playbackRate * 1.05)
     this.#seen = this.#skipped = 0
   }
@@ -144,7 +143,7 @@ export class CounterModel {
     try {
       if (f.width !== w || f.height !== h) { f.width = w; f.height = h }
       f.getContext("2d", { alpha: false }).drawImage(v, 0, 0, w, h)
-      this.#tape?.mark(t)                                 // Zeitpunkt des Bilds, nicht des Ergebnisses
+      this.#films?.mark(t)                                 // Zeitpunkt des Bilds, nicht des Ergebnisses
       const { detections, ms } = await this.#detector.detect(f, w, h)
       if (run === this.#run) this.#show(t, detections, ms, w, h)
     } catch (error) { this.#fail(error.message) }
@@ -161,7 +160,8 @@ export class CounterModel {
     const counts = this.isRunning && !this.#restart, before = this.#counter.count
     const d = this.#counter.update(t, detections, h / w)
     const hit = counts && this.#counter.count > before
-    const rally = counts ? this.#log.update(t, d, hit) : null
+    const rally = counts ? this.#log.update(t, d, detections, h / w, hit) : null
+    if (counts) this.#films?.update(t, d, this.#log)
     if (counts && this.#test) {
       const log = this.#test.log
       log.times.push(round(t - this.#test.start)); log.ms.push(Math.round(ms * 100) / 100)
@@ -194,9 +194,9 @@ export class CounterModel {
     if (view.width !== vw || view.height !== vh) { view.width = vw; view.height = vh }
     const c = view.getContext("2d", { alpha: false })
     c.drawImage(this.#frame, 0, 0, vw, vh); drawOverlay(c, vw, vh, d, this.#trail)
-    if (this.isRunning && this.#tape) {
+    if (this.isRunning && this.#films) {
       const f = this.#filmCanvas.getContext("2d", { alpha: false })
-      f.drawImage(this.#frame, 0, 0); drawOverlay(f, w, h, d, this.#trail); drawCount(f, h, this.#log.rally)
+      f.drawImage(this.#frame, 0, 0); drawOverlay(f, w, h, d, this.#trail); drawCount(f, h, this.#log.isOpen ? this.#log.rally : 0)
     }
   }
 
@@ -209,35 +209,37 @@ export class CounterModel {
     this.#sound.unlock().catch(() => {})
     if ((this.testMode || this.films) && await disk.isFull()) return this.#fail(`Zu wenig Speicher frei. Eine Minute Video braucht etwa ${this.testMode ? 140 : 60} MB. Das Filmen lässt sich mit dem Kamera-Knopf ausschalten.`)
     try {
-      this.result = null; this.#tape = this.#test = null
+      this.result = null; this.#films = this.#test = null
       if (this.testMode) await this.#startTest()
       if (this.films) {
-        await Tape.clear(FILM)
+        await FilmRoll.clear()
         const f = this.#filmCanvas; f.width = this.#video.videoWidth; f.height = this.#video.videoHeight
         f.getContext("2d", { alpha: false }).drawImage(this.#video, 0, 0)
-        this.#tape = new Tape(FILM, f.captureStream(60), 8e6); this.#tape.start()
+        this.#films = new FilmRoll(f.captureStream(60))
       }
       this.#reset(); this.#runStart = null; this.runTime = 0
       this.#restart = true; this.isRunning = true
-    } catch (error) { this.#tape = this.#test = null; this.#fail("Die Aufnahme konnte nicht gestartet werden: " + error.message) }
+    } catch (error) { this.#films = this.#test = null; this.#fail("Die Aufnahme konnte nicht gestartet werden: " + error.message) }
     this.#changed()
   }
 
   async stop(interrupted = false) {
     if (!this.isRunning) return
-    const fresh = this.#restart, tape = this.#tape, test = this.#test, last = fresh ? null : this.#log.close()
-    this.isRunning = false; this.isSaving = true; this.#restart = false; this.#tape = this.#test = null
+    const fresh = this.#restart
+    if (fresh) this.#log = new RunLog()
+    const film = this.#films?.finish(this.#log), test = this.#test, last = this.#log.close()
+    this.isRunning = false; this.isSaving = true; this.#restart = false; this.#films = this.#test = null
     this.#changed()
     try {
-      if (last) this.#finished(last)
+      if (last) this.#finished(last, !interrupted)
       if (test) await this.#finishTest(test, fresh, interrupted)
     } catch (error) { this.message = "Die Testaufnahme wurde nicht gespeichert: " + error.message }
     try {
-      if (tape) {
-        const video = await tape.finish(), name = "Indiaca " + new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }).replace(",", "").replace(":", "-")
+      if (film) {
+        const { tape, highlights } = film, video = await tape.finish(), name = "Indiaca " + new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }).replace(",", "").replace(":", "-")
         this.result = {
           file: new File([video], name + ending(tape.type), { type: tape.type }), reel: null,
-          highlights: fresh ? [] : this.#log.highlights().map(([a, b]) => [tape.position(a), tape.position(b)]),
+          highlights: highlights.map(([a, b]) => [tape.position(a), tape.position(b)]),
         }
       }
     } catch (error) { this.message = "Das Video konnte nicht geschrieben werden: " + error.message }
@@ -257,8 +259,11 @@ export class CounterModel {
     this.exporting = null; this.#changed()
   }
 
-  /** Ausgewertete Videos zählen nicht für Session und Rekord. */
-  #finished(rally) { if (!this.isVideo) this.store.add(rally) }
+  /** Sagt den Endstand an und trägt ihn ein. Ausgewertete Videos zählen nicht für Session und Rekord. */
+  #finished(rally, announce = true) {
+    if (this.soundOn && announce) this.#sound.say(rally.length)
+    if (!this.isVideo) this.store.add(rally)
+  }
 
   // MARK: Testmodus: alles wie sonst, zusätzlich Rohvideo und Erkennungen behalten
 

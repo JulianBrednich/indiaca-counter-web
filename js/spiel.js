@@ -1,37 +1,46 @@
 // Teilt das Spiel zwischen Start und Stopp in Ballwechsel und findet die Highlights. Entspricht RunLog in Rallies.swift.
+//
+// Ein Ballwechsel ist vorbei, wenn das Indiaca lange genug zu sehen war, ohne zu fliegen (es liegt am Boden oder jemand
+// hat es in der Hand), oder wenn es länger weg ist als nach einem Ball, der nur kurz aus dem Bild fliegt.
 
-const PAUSE = 3          // Sekunden ohne Schlag: Ballwechsel vorbei
-const SHORTEST = 2       // ein Aufschlag, den niemand annimmt, wird nicht notiert
+const SEEN_PAUSE = 3         // Sekunden seit dem letzten Schlag, in denen es zu sehen ist
+const UNSEEN_PAUSE = 5       // … und in denen es nicht zu sehen ist
+export const SHORTEST = 2    // ein Aufschlag, den niemand annimmt, wird nicht notiert
 
 export class RunLog {
-  rally = 0              // läuft gerade, oder der letzte
-  rallies = []           // Zeitpunkte der Schläge
-  #open = false
-  #track = []
+  hits = []              // Zeitpunkte der Schläge des laufenden oder letzten Ballwechsels
+  isOpen = false
+  #track = []; #place = null; #time = 0; #seen = 0; #unseen = 0
 
-  /** Liefert den Ballwechsel, wenn er gerade zu Ende ging, sonst null. */
-  update(t, d, hit) {
-    let finished = null
-    if (this.#open && t - this.rallies.at(-1).at(-1) > PAUSE) finished = this.close()
-    if (d) this.#track.push({ t, x: d.x, y: d.y })
+  get rally() { return this.hits.length }
+
+  /** @param all alle Erkennungen im Bild. Ein liegendes Indiaca wählt der Zähler nach kurzer Zeit nicht mehr aus.
+   *  Liefert den Ballwechsel, wenn er gerade zu Ende ging, sonst null. */
+  update(t, d, all, aspect, hit) {
+    const step = t - this.#time, p = this.#place
+    this.#time = t
+    const visible = !!d || (!!p && all.some((q) => Math.hypot(q.x - p.x, (q.y - p.y) * aspect) < 0.04))
+    if (d) this.#place = d
     if (hit) {
-      if (!this.#open) { this.#open = true; this.rally = 0; this.rallies.push([]) }
-      this.rally++
-      this.rallies.at(-1).push(t)
+      if (!this.isOpen) { this.isOpen = true; this.hits = []; this.#track = [] }
+      this.hits.push(t); this.#seen = this.#unseen = 0
+    } else if (this.isOpen) {
+      if (visible) this.#seen += step; else this.#unseen += step
     }
-    return finished
+    if (this.isOpen && d) this.#track.push({ t, x: d.x, y: d.y })
+    return this.#seen >= SEEN_PAUSE || this.#unseen >= UNSEEN_PAUSE ? this.close() : null
   }
 
   close() {
-    if (!this.#open) return null
-    this.#open = false
-    const hits = this.rallies.at(-1)
+    if (!this.isOpen) return null
+    this.isOpen = false; this.#seen = this.#unseen = 0
+    const hits = this.hits
     return hits.length < SHORTEST ? null : { id: crypto.randomUUID(), date: Date.now(), length: hits.length, duration: hits.at(-1) - hits[0] }
   }
 
   /** Auffällige Momente als [von, bis]: sehr lange oder kurze Flüge und besonders schnelle Bälle, verglichen mit dem Rest. */
   highlights(limit = 5) {
-    const flights = this.rallies.flatMap((hits) => hits.slice(1).map((t, i) => ({ t, duration: t - hits[i], speed: this.#topSpeed(hits[i], t) })))
+    const hits = this.hits, flights = hits.slice(1).map((t, i) => ({ t, duration: t - hits[i], speed: this.#topSpeed(hits[i], t) }))
     if (flights.length < 6) return []
     const median = (v) => v.sort((a, b) => a - b)[v.length >> 1]
     const usual = median(flights.map((f) => f.duration)), speed = Math.max(median(flights.map((f) => f.speed)), 1e-6)

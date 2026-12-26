@@ -56,6 +56,7 @@ const all = (id) => IDBKeyRange.bound([id, 0], [id, Infinity])
 // Videos liegen in Teilen da, die schon während der Aufnahme geschrieben werden. So füllen sie nicht den Arbeitsspeicher.
 export const putPart = async (id, i, blob) => wait((await store("teile", "readwrite")).put(blob, [id, i]))
 export const loadVideo = async (id, type) => new Blob(await wait((await store("teile")).getAll(all(id))), { type })
+export const clearFilms = async () => wait((await store("teile", "readwrite")).delete(IDBKeyRange.bound(["film"], ["film\uffff"])))       // die nur vorübergehend da sind
 export const deleteVideo = async (id) => wait((await store("teile", "readwrite")).delete(all(id)))
 
 export const saveRecording = async (r) => wait((await store("aufnahmen", "readwrite")).put(r))

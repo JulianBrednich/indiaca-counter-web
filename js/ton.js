@@ -1,11 +1,15 @@
-// Klick bei jedem Schlag und Ansage alle 50. Eigene Ansagen: `50`, `100` bis `900` und `1000` bis `10000`,
-// alles dazwischen wird zusammengesetzt (1150 = 1000 + 100 + 50). Neue Dateien in ios/IndiacaCounter/Ansagen, dann web/bauen.sh.
+// Klick bei jedem Schlag, Ansage alle 50 und am Ende eines Ballwechsels. Eigene Ansagen: `1` bis `19`, `1und` („einund“) bis `9und`,
+// `20` bis `90`, `100` bis `900`, `1000` bis `10000`. Alles andere wird erst beim Ansagen zusammengesetzt (1134 = 1000 + 100 + 4und + 30). Neue Dateien in ios/IndiacaCounter/Ansagen, dann web/bauen.sh.
 
 const STEP = 50
 const folder = new URL("../ansagen/", import.meta.url)
 
-/** Die Zahlen, aus denen die Ansage besteht: 1150 → 1000, 100, 50 */
-export const partsOf = (count) => [Math.floor(count / 1000) * 1000, Math.floor(count % 1000 / 100) * 100, count % 100].filter((n) => n > 0)
+/** Die Aufnahmen, aus denen die Ansage besteht: 1134 → 1000, 100, 4und, 30 */
+export function partsOf(count) {
+  const rest = count % 100, one = rest % 10
+  const big = [Math.floor(count / 1000) * 1000, Math.floor(count % 1000 / 100) * 100, rest < 20 || one === 0 ? rest : 0].filter((n) => n > 0).map(String)
+  return rest < 20 || one === 0 ? big : [...big, one + "und", String(rest - one)]
+}
 
 /** Wo der Ton wirklich beginnt und endet. Manche Browser lassen beim Entpacken etwas Stille stehen. */
 function bounds(clip) {
@@ -26,7 +30,7 @@ export class Sound {
     const load = async (name) => this.#context.decodeAudioData(await (await fetch(new URL(name, folder))).arrayBuffer())
     this.#placeholder = await load("platzhalter.wav").catch(() => null)
     const names = await (await fetch(new URL("liste.json", folder))).json().catch(() => [])
-    await Promise.all(names.map(async (name) => { this.#clips[parseInt(name)] = await load(name).catch(() => null) }))
+    await Promise.all(names.map(async (name) => { this.#clips[name.split(".")[0]] = await load(name).catch(() => null) }))
   }
 
   hit(count) {
@@ -35,8 +39,10 @@ export class Sound {
     const o = c.createOscillator(), g = c.createGain(), t = c.currentTime
     o.frequency.value = 1900; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.03)
     o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.04)
-    if (count % STEP === 0) this.#play(this.clipsFor(count))
+    if (count % STEP === 0) this.say(count)
   }
+
+  say(count) { if (this.#context) this.#play(this.clipsFor(count)) }
 
   /** Eigene Datei für die Zahl, sonst zusammengesetzt, sonst der Platzhalter-Ton. */
   clipsFor(count) {

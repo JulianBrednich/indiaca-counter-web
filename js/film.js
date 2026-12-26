@@ -1,10 +1,11 @@
-// Nimmt einen Videostrom auf und zeichnet Kasten, Flugbahn und Zahl.
-import { putPart, loadVideo, deleteVideo } from "./speicher.js"
+// Nimmt einen Videostrom auf, führt pro Ballwechsel ein eigenes Video und zeichnet Kasten, Flugbahn und Zahl.
+import { SHORTEST } from "./spiel.js"
+import { putPart, loadVideo, deleteVideo, clearFilms } from "./speicher.js"
 
 const TYPES = ["video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1.42E01F", "video/mp4", "video/webm;codecs=vp9", "video/webm"]
 
 export class Tape {
-  #recorder; #parts = []; #writes = []; #startedAt = null; #marks = []; #failure = null
+  #recorder; #parts = []; #writes = []; #startedAt = null; #marks = []; #failure = null; #stopped = null
 
   constructor(id, stream, bitsPerSecond) {
     this.id = id
@@ -33,11 +34,18 @@ export class Tape {
     return Math.max(0, b + (t - a))
   }
 
+  /** Beendet die Aufnahme, auch mehrfach aufrufbar. */
+  end() {
+    return this.#stopped ??= new Promise((done) => {
+      if (this.#recorder.state === "inactive") return done()
+      this.#recorder.onstop = done; this.#recorder.stop()
+    }).then(() => Promise.all(this.#writes))
+  }
+
+  async discard() { await this.end(); await deleteVideo(this.id).catch(() => {}) }
+
   async finish() {
-    if (this.#recorder.state !== "inactive") {
-      await new Promise((done) => { this.#recorder.onstop = done; this.#recorder.stop() })
-    }
-    await Promise.all(this.#writes)
+    await this.end()
     if (this.#failure) throw this.#failure
     const inMemory = this.#parts.some(Boolean)
     const video = inMemory && this.#parts.every(Boolean) ? new Blob(this.#parts, { type: this.type }) : await loadVideo(this.id, this.type)
@@ -45,8 +53,42 @@ export class Tape {
     if (inMemory && !this.#parts.every(Boolean)) throw new Error("Der Speicher ist voll.")
     return video
   }
+}
 
-  static clear(id) { return deleteVideo(id).catch(() => {}) }
+/** Ein eigenes Video pro Ballwechsel. Behalten wird immer nur das letzte: Das alte wird gelöscht, sobald der nächste Ballwechsel läuft.
+ *  Zwischen zwei Ballwechseln wird schon weitergefilmt und alle paar Sekunden neu begonnen, damit der Aufschlag mit im Bild ist. */
+export class FilmRoll {
+  static #number = 0
+  #stream; #tape; #since = null; #wasOpen = false; #last = null
+
+  constructor(stream) { this.#stream = stream; this.#next() }
+
+  static clear() { return clearFilms().catch(() => {}) }
+
+  mark(t) { this.#tape.mark(t) }
+
+  /** Nach jedem Bild aufrufen. */
+  update(t, d, log) {
+    this.#since ??= t
+    if (log.isOpen) {
+      if (log.rally === SHORTEST) { this.#last?.tape.discard(); this.#last = null }
+    } else if (this.#wasOpen && log.rally >= SHORTEST) {
+      this.#last = { tape: this.#tape, highlights: log.highlights() }
+      this.#tape.end(); this.#next()
+    } else if (this.#wasOpen || t - this.#since > (d ? 12 : 5)) {      // nicht, während jemand zum Aufschlag ansetzt
+      this.#tape.discard(); this.#next()
+    }
+    this.#wasOpen = log.isOpen
+  }
+
+  #next() { this.#tape = new Tape("film-" + ++FilmRoll.#number, this.#stream, 8e6); this.#tape.start(); this.#since = null }
+
+  /** Der laufende oder zuletzt beendete Ballwechsel als {tape, highlights}, sonst null. */
+  finish(log) {
+    if (this.#wasOpen && log.rally >= SHORTEST) return { tape: this.#tape, highlights: log.highlights() }
+    this.#tape.discard()
+    return this.#last
+  }
 }
 
 /** Schreibt die Ausschnitte [von, bis] eines Films als neues Video. Der Browser kann nur in Echtzeit aufnehmen. */
