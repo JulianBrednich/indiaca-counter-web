@@ -30,7 +30,7 @@ export class CounterModel {
   #video; #view; #changed
   #frame = document.createElement("canvas"); #filmCanvas = document.createElement("canvas")
   #trail = []; #counter = new RallyCounter(); #log = new RunLog()
-  #restart = false; #busy = false; #run = 0; #lastFrame = 0; #runStart = null; #stream = null; #url = null; #file = null
+  #restart = false; #busy = false; #waiting = null; #run = 0; #lastFrame = 0; #runStart = null; #stream = null; #url = null; #file = null
   #tape = null; #test = null; #shown = 0; #skipped = 0; #seen = 0
 
   /** @param changed wird aufgerufen, wenn die Oberfläche neu gezeichnet werden soll */
@@ -117,9 +117,10 @@ export class CounterModel {
       if (run !== this.#run) return
       v.requestVideoFrameCallback(next)
       if (this.isVideo) this.#pace(info.presentedFrames)
-      if (this.#busy || !this.engine || !v.videoWidth) return
+      if (!this.engine || !v.videoWidth) return
       const t = this.isVideo ? info.mediaTime : (info.captureTime ?? now) / 1000
-      if (t > this.#lastFrame) this.#process(t, run)
+      if (this.#busy) this.#waiting = t                 // kommt gleich nach dem laufenden Bild dran
+      else if (t > this.#lastFrame) this.#process(t, run)
     }
     v.requestVideoFrameCallback(next)
   }
@@ -138,7 +139,7 @@ export class CounterModel {
   }
 
   async #process(t, run) {
-    this.#busy = true
+    this.#busy = true; this.#waiting = null
     const v = this.#video, w = v.videoWidth, h = v.videoHeight, f = this.#frame
     try {
       if (f.width !== w || f.height !== h) { f.width = w; f.height = h }
@@ -148,6 +149,7 @@ export class CounterModel {
       if (run === this.#run) this.#show(t, detections, ms, w, h)
     } catch (error) { this.#fail(error.message) }
     finally { this.#busy = false }
+    if (this.#waiting > this.#lastFrame && run === this.#run) this.#process(this.#waiting, run)       // nicht auf das nächste Kamerabild warten
   }
 
   #show(t, detections, ms, w, h) {

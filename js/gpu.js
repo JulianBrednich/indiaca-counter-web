@@ -3,6 +3,7 @@
 //
 // Ein Tensor ist [Puffer, erster Block, Blöcke, Höhe, Breite]. Ein Block sind vier Kanäle, gespeichert als vec4.
 
+const W = 640, H = 384  // Eingang des Modells
 const BINS = 16         // so viele Stufen hat jede der vier Kastenseiten
 
 const place = (name, [, first, , h, w]) => `fn ${name}(b: u32, y: u32, x: u32) -> u32 { return ((${first}u + b) * ${h}u + y) * ${w}u + x; }\n`
@@ -44,7 +45,7 @@ const HALF = new Float32Array(65536).map((_, i) => {
 })
 
 export class Gpu {
-  #device; #half; #input; #steps = []; #reads = []; #staging; #plan; #lost = null
+  #device; #half; #picture; #area; #prepare; #image; #steps = []; #reads = []; #staging; #plan; #lost = null
 
   /** Liefert null, wenn es keine Grafikeinheit gibt. */
   static async create(folder) {
@@ -77,11 +78,16 @@ export class Gpu {
       const p = await pipeline(code)
       return { p, size, group: d.createBindGroup({ layout: p.getBindGroupLayout(0), entries: list.map((buffer, binding) => ({ binding, resource: { buffer } })) }) }
     }
-    const [w, h] = [640, 384]
-    this.#input = d.createBuffer({ size: w * h * 4, usage: STORAGE | GPUBufferUsage.COPY_DST })
-    const prepare = step(`@group(0) @binding(0) var<storage, read> P: array<u32>;\n@group(0) @binding(1) var<storage, read_write> Y: array<V>;
-@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3u) { Y[g.x] = V(vec4f(unpack4x8unorm(P[g.x]).rgb, 0)); }\n`, [this.#input, buffers[0]], [w * h / 64, 1, 1])
-    this.#steps = await Promise.all([prepare, ...plan.ops.map((o) => {
+    // Bild einpassen wie beim Training: nichts verzerren, Rand grau. Vier Proben je Punkt glätten beim Verkleinern.
+    this.#image = buffers[0]; this.#area = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.#prepare = await pipeline(`@group(0) @binding(0) var T: texture_2d<f32>;\n@group(0) @binding(1) var S: sampler;\n@group(0) @binding(2) var<uniform> A: vec4f;\n@group(0) @binding(3) var<storage, read_write> Y: array<V>;
+fn at(p: vec2f) -> vec3f { return textureSampleLevel(T, S, (p - A.xy) / A.zw, 0).rgb; }
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  let p = vec2f(g.xy) + 0.5; var c = vec3f(114.0 / 255.0);
+  if (all(p > A.xy) && all(p < A.xy + A.zw)) { c = (at(p + vec2f(-0.25, -0.25)) + at(p + vec2f(0.25, -0.25)) + at(p + vec2f(-0.25, 0.25)) + at(p + vec2f(0.25, 0.25))) / 4; }
+  Y[g.y * ${W}u + g.x] = V(vec4f(c, 0));
+}\n`)
+    this.#steps = await Promise.all([...plan.ops.map((o) => {
       const list = [buffers[o.x[0]], buffers[o.y[0]]], { x, y } = o
       if (o.op === "conv") list.push(weights(o.w, y[2] * 4 * (o.deep ? 1 : x[2] * 4) * o.k ** 2), weights(o.b, y[2] * 4))
       if (o.op === "add") list.push(buffers[o.z[0]])
@@ -97,12 +103,25 @@ export class Gpu {
     for (let i = 0; i < 2; i++) { const error = await d.popErrorScope(); if (error) throw new Error(error.message) }
   }
 
-  /** @param pixels RGBA, 640×384. Liefert [x, y, Breite, Höhe, Sicherheit] in Bildpunkten für alle Treffer. */
-  async run(pixels, minimum) {
+  /** Platz für das Kamerabild, solange die Größe gleich bleibt. */
+  #place(width, height, area) {
+    const d = this.#device
+    this.#picture?.texture.destroy()
+    const texture = d.createTexture({ size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT })
+    d.queue.writeBuffer(this.#area, 0, new Float32Array([area.x, area.y, area.w, area.h]))
+    const list = [texture.createView(), d.createSampler({ magFilter: "linear", minFilter: "linear" }), { buffer: this.#area }, { buffer: this.#image }]
+    this.#picture = { texture, width, height, group: d.createBindGroup({ layout: this.#prepare.getBindGroupLayout(0), entries: list.map((resource, binding) => ({ binding, resource })) }) }
+  }
+
+  /** @param source Leinwand mit dem Bild. @param area wo es im Eingang des Modells liegt.
+   *  Liefert [x, y, Breite, Höhe, Sicherheit] in Punkten des Eingangs für alle Treffer. */
+  async run(source, width, height, area, minimum) {
     if (this.#lost) throw new Error(this.#lost)
     const d = this.#device, plan = this.#plan
-    d.queue.writeBuffer(this.#input, 0, pixels)
+    if (this.#picture?.width !== width || this.#picture.height !== height) this.#place(width, height, area)
+    d.queue.copyExternalImageToTexture({ source }, { texture: this.#picture.texture }, [width, height])
     const encoder = d.createCommandEncoder(), pass = encoder.beginComputePass()
+    pass.setPipeline(this.#prepare); pass.setBindGroup(0, this.#picture.group); pass.dispatchWorkgroups(W / 8, H / 8)
     for (const { p, group, size } of this.#steps) { pass.setPipeline(p); pass.setBindGroup(0, group); pass.dispatchWorkgroups(...size) }
     pass.end()
     for (const r of this.#reads) encoder.copyBufferToBuffer(r.buffer, r.from, this.#staging, r.at, r.size)
@@ -112,7 +131,7 @@ export class Gpu {
     const value = this.#half ? (i) => HALF[raw[i]] : (i) => raw[i]
     const found = [], limit = Math.log(minimum / (1 - minimum))
     plan.score.forEach(([, , , h, w], level) => {
-      const score = this.#reads[level].at / unit, box = this.#reads[level + plan.score.length].at / unit, step = 384 / h
+      const score = this.#reads[level].at / unit, box = this.#reads[level + plan.score.length].at / unit, step = H / h
       for (let i = 0; i < w * h; i++) {
         const s = value(score + 4 * i)
         if (s < limit) continue
