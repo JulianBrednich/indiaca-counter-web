@@ -1,7 +1,8 @@
 // Klick bei jedem Schlag, Ansage alle 50 und am Ende eines Ballwechsels. Eigene Ansagen: `1` bis `19`, `1und` („einund“) bis `9und`,
-// `20` bis `90`, `100` bis `900`, `1000` bis `10000`. Alles andere wird erst beim Ansagen zusammengesetzt (1134 = 1000 + 100 + 4und + 30). Neue Dateien in ios/IndiacaCounter/Ansagen, dann web/bauen.sh.
+// `20` bis `90`, `100` bis `900`, `1000` bis `10000`. Alles andere wird erst beim Ansagen zusammengesetzt (1134 = 1000 + 100 + 4und + 30).
+// `rekord` („Neuer Rekord“) kommt nach einem Rekord vor den Endstand. Neue Dateien in ios/IndiacaCounter/Ansagen, dann web/bauen.sh.
 
-const STEP = 50
+const STEP = 50, PAUSE = 0.25                 // Sekunden zwischen „Neuer Rekord“ und der Zahl
 const folder = new URL("../ansagen/", import.meta.url)
 
 /** Die Aufnahmen, aus denen die Ansage besteht: 1134 → 1000, 100, 4und, 30 */
@@ -42,7 +43,8 @@ export class Sound {
     if (count % STEP === 0) this.say(count)
   }
 
-  say(count) { if (this.#context) this.#play(this.clipsFor(count)) }
+  /** @param record sagt vorher „Neuer Rekord“ */
+  say(count, record = false) { if (this.#context) this.#play(this.clipsFor(count), record ? this.#clips.rekord : null) }
 
   /** Eigene Datei für die Zahl, sonst zusammengesetzt, sonst der Platzhalter-Ton. */
   clipsFor(count) {
@@ -51,11 +53,11 @@ export class Sound {
     return clips.every(Boolean) ? clips : [this.#placeholder].filter(Boolean)
   }
 
-  #play(clips) {
+  #play(clips, intro) {
     let t = this.#context.currentTime + 0.02
-    for (const clip of clips) {
+    for (const clip of intro ? [intro, ...clips] : clips) {
       const [a, b] = bounds(clip), s = this.#context.createBufferSource()
-      s.buffer = clip; s.connect(this.#context.destination); s.start(t, a, b - a); t += b - a
+      s.buffer = clip; s.connect(this.#context.destination); s.start(t, a, b - a); t += b - a + (clip === intro ? PAUSE : 0)
     }
   }
 }

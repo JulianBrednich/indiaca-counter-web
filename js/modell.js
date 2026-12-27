@@ -259,9 +259,10 @@ export class CounterModel {
     this.exporting = null; this.#changed()
   }
 
-  /** Sagt den Endstand an und trägt ihn ein. Ausgewertete Videos zählen nicht für Session und Rekord. */
+  /** Sagt den Endstand an, nach einem Rekord mit „Neuer Rekord“ davor, und trägt ihn ein. Ausgewertete Videos zählen nicht für Session und Rekord. */
   #finished(rally, announce = true) {
-    if (this.soundOn && announce) this.#sound.say(rally.length)
+    const top = this.store.best, record = !this.isVideo && top > 0 && rally.length > top      // wie die Anzeige: der allererste Ballwechsel ist keiner
+    if (this.soundOn && announce) this.#sound.say(rally.length, record)
     if (!this.isVideo) this.store.add(rally)
   }
 
