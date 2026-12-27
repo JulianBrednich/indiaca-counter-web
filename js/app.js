@@ -30,6 +30,8 @@ function icon(name) {
 }
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`
 const day = (d) => new Date(d).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })
+const number = (v, digits = 0) => v.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits })
+const tint = (percent) => percent >= 80 ? "gruen" : percent >= 65 ? "gelb" : "orange"
 const time = (d) => new Date(d).toLocaleTimeString("de-DE", { timeStyle: "short" })
 function setText(id, text) { const e = $(id); if (e.textContent !== text) e.textContent = text }
 
@@ -38,7 +40,7 @@ function setText(id, text) { const e = $(id); if (e.textContent !== text) e.text
 let queued = false
 function scheduleRender() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render() }) } }
 
-let shownCount = 0, shownResult = null, shownState = null
+let shownRally = null, shownCount = 0, shownResult = null, shownState = null
 function render() {
   const m = model, films = m.testMode || m.films, busy = m.isSaving || m.exporting !== null
   document.body.classList.toggle("laeuft", m.isRunning)
@@ -68,11 +70,22 @@ function render() {
   $("ton").setAttribute("aria-label", m.soundOn ? "Ton aus" : "Ton an")
   $("ton").querySelector("use").setAttribute("href", m.soundOn ? "#s-ton" : "#s-ton-aus")
 
+  if (m.lastRally !== shownRally) { shownRally = m.lastRally; renderSummary() }
   $("meldung").hidden = !m.message; setText("meldung", m.message ?? "")
   const state = m.result && [m.result.file.name, !!m.result.reel, m.exporting !== null].join()
   if (state !== shownState || m.result !== shownResult) { shownState = state; shownResult = m.result; renderResult() }
   if (m.exporting !== null) setText("anteil", `Highlights werden erstellt, ${Math.round(100 * m.exporting)} %`)
   if (m.toRate) { const r = m.toRate; m.toRate = null; openSheet(() => ratingView(r, true)) }
+}
+
+/** Nach einem Ballwechsel: wie gespielt wurde. Verschwindet mit dem nächsten Aufschlag. */
+function renderSummary() {
+  const r = shownRally, f = r?.flight, card = $("bilanz")
+  card.hidden = !f; card.replaceChildren()
+  if (!f) return
+  const value = (text, name, tint = "") => h("span", {}, h("b", { class: tint }, text), h("small", {}, name))
+  card.append(value(f.evenness + " %", "gleichmäßig", tint(f.evenness)), value(number(f.speed) + " km/h", "Tempo"), value(number(f.height, 1) + " m", "Höhe"), icon("s-weiter"))
+  card.onclick = () => openSheet(() => rallyView(r))
 }
 
 function renderResult() {
@@ -212,17 +225,47 @@ function sessionView(id) {
     body: [
       group(null, s.players.length ? fact("Spieler", s.players.join(", ")) : [], canShare ? fact("Öffentlich geteilt", s.share ? "Ja" : "Nein") : [], fact("Rekord", top), fact("Ballwechsel", s.rallies.length),
         fact("Durchschnitt", average(s).toLocaleString("de-DE", { maximumFractionDigits: 1 })),
+        s.rallies.some((r) => r.flight) ? fact("Gleichmäßigster", Math.max(...s.rallies.map((r) => r.flight?.evenness ?? 0)) + " %") : [],
         store.activeID !== id ? h("button", { class: "zeile blau", onclick: () => { store.activate(id); closeSheet() } }, "Dieses Spiel fortsetzen") : []),
       s.rallies.length > 1 ? group(null, h("div", { class: "balken", role: "img", "aria-label": "Länge aller Ballwechsel" },
         s.rallies.map((r) => h("i", { class: r.length === top ? "hoechster" : "", style: `height:${100 * r.length / top}%` })))) : null,
       group("Ballwechsel", s.rallies.length ? s.rallies.toReversed().map((r) => h("div", { class: "zeile" },
-        h("b", { class: "schlaege" }, r.length), r.length === top ? icon("s-pokal") : null, h("span", { class: "wert" }, `${clock(r.duration)} min`), h("span", { class: "blass" }, time(r.date)),
+        h(r.flight ? "button" : "div", { class: "ballwechsel", onclick: () => r.flight && push(() => rallyView(r)) },
+          h("b", { class: "schlaege" }, r.length), r.length === top ? icon("s-pokal") : null, h("span", { class: "wert" }, `${clock(r.duration)} min`), h("span", { class: "blass" }, time(r.date)), r.flight ? icon("s-weiter") : null),
         h("button", { class: "blass", "aria-label": `Ballwechsel mit ${r.length} Schlägen löschen`, onclick: () => confirmDelete(`Ballwechsel mit ${r.length} Schlägen löschen?`, () => {
           store.save({ ...s, rallies: s.rallies.filter((x) => x.id !== r.id) }); showPage() }) }, icon("s-x"))))
         : h("div", { class: "zeile text" }, "Noch keine Ballwechsel")),
       group(null, h("button", { class: "zeile gefahr", onclick: () => confirmDelete(`„${title(s)}“ mit allen Ballwechseln löschen?`, () => { store.delete(id); goBack() }) }, "Spiel löschen")),
     ],
   }
+}
+
+/** Flugbahnen und Werte eines Ballwechsels. */
+function rallyView(r) {
+  const f = r.flight, p = f.evenness
+  const word = p >= 88 ? "wie ein Uhrwerk" : p >= 80 ? "sehr gleichmäßig" : p >= 65 ? "wechselhaft" : "chaotisch"
+  const row = (name, value, top) => h("div", { class: "zeile" }, h("span", {}, name), h("span", { class: "wert" }, top ? "höchstens " + top : ""), h("b", { class: "zahlwert" }, value))
+  return { title: `${r.length} Schläge`, right: done(), body: [
+    group(null, f.arcs.length ? flightPaths(f.arcs) : [],
+      h("div", { class: "zeile gleichmass" }, h("span", {}, "Gleichmäßigkeit"), h("span", { class: "wert" }, word), h("b", { class: tint(p) }, p + " %"), h("i", { class: tint(p), style: `--anteil:${p}%` }))),
+    group(null, row("Tempo", number(f.speed) + " km/h", number(f.topSpeed)), row("Flughöhe", number(f.height, 1) + " m", number(f.topHeight, 1)),
+      row("Abstand", number(f.distance, 1) + " m"), row("Ein Schlag alle", number(f.beat, 2) + " s"), row("Dauer", clock(r.duration) + " min")),
+    h("p", { class: "fuss" }, "Tempo und Abstand sind aus der Größe des Indiacas im Bild geschätzt, die Flughöhe über den Händen aus der Flugzeit. Aufschlag und letzter Ball zählen hier nicht mit."),
+  ] }
+}
+
+/** Alle Flüge übereinander, je Richtung eine Farbe. Je gleichmäßiger, desto enger liegen sie. */
+function flightPaths(arcs) {
+  const svg = (tag, props) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); return e }
+  const xs = arcs.flatMap((a) => a.filter((_, i) => i % 2 === 0)), ys = arcs.flatMap((a) => a.filter((_, i) => i % 2))
+  const left = Math.min(...xs), top = Math.min(...ys), box = svg("svg", { class: "bahnen", role: "img", "aria-label": "Flugbahnen", viewBox: `${left} ${top} ${Math.max(1, Math.max(...xs) - left)} ${Math.max(1, Math.max(...ys) - top)}` })
+  for (const a of arcs) {
+    const p = Array.from({ length: a.length / 2 }, (_, i) => [a[2 * i], a[2 * i + 1]]), last = p.length - 1
+    let d = "M" + p[0]
+    for (let i = 1; i < last; i++) d += `Q${p[i]} ${i === last - 1 ? p[last] : [(p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2]}`
+    box.append(svg("path", { d, class: p[last][0] > p[0][0] ? "hin" : "zurueck" }))
+  }
+  return box
 }
 
 function sessionForm(s, isNew) {

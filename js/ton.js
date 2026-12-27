@@ -1,6 +1,6 @@
 // Tick wie von einer Uhr bei jedem Schlag (`tick`), Ansage alle 50 und am Ende eines Ballwechsels. Eigene Ansagen: `1` bis `19`, `1und` („einund“) bis `9und`,
 // `20` bis `90`, `100` bis `900`, `1000` bis `10000`. Alles andere wird erst beim Ansagen zusammengesetzt (1134 = 1000 + 100 + 4und + 30).
-// `rekord` („Neuer Rekord“) kommt nach einem Rekord vor den Endstand. Neue Dateien in ios/IndiacaCounter/Ansagen, dann web/bauen.sh.
+// `rekord` („Neuer Rekord“) kommt, sobald der Rekord überschritten ist, und nach dem Ballwechsel noch einmal vor dem Endstand. Neue Dateien in ios/IndiacaCounter/Ansagen, dann web/bauen.sh.
 
 const STEP = 50, PAUSE = 0.25                 // Sekunden zwischen „Neuer Rekord“ und der Zahl
 const folder = new URL("../ansagen/", import.meta.url)
@@ -21,7 +21,7 @@ function bounds(clip) {
 }
 
 export class Sound {
-  #context = null; #clips = {}; #placeholder = null
+  #context = null; #clips = {}; #placeholder = null; #until = 0
 
   /** Muss beim Antippen eines Knopfs aufgerufen werden, vorher erlaubt der Browser keinen Ton. */
   async unlock() {
@@ -34,11 +34,13 @@ export class Sound {
     await Promise.all(names.map(async (name) => { this.#clips[name.split(".")[0]] = await load(name).catch(() => null) }))
   }
 
-  hit(count) {
+  /** @param record Mit diesem Schlag ist der Rekord überschritten: „Neuer Rekord“ kommt sofort */
+  hit(count, record = false) {
     const c = this.#context
     if (!c) return
     if (this.#clips.tick) { const s = c.createBufferSource(); s.buffer = this.#clips.tick; s.connect(c.destination); s.start() }
-    if (count % STEP === 0) this.say(count)
+    if (count % STEP === 0) this.say(count, record)
+    else if (record && this.#clips.rekord) this.#play([this.#clips.rekord])
   }
 
   /** @param record sagt vorher „Neuer Rekord“ */
@@ -52,10 +54,11 @@ export class Sound {
   }
 
   #play(clips, intro) {
-    let t = this.#context.currentTime + 0.02
+    let t = Math.max(this.#context.currentTime + 0.02, this.#until)        // nicht über die vorige Ansage sprechen
     for (const clip of intro ? [intro, ...clips] : clips) {
       const [a, b] = bounds(clip), s = this.#context.createBufferSource()
       s.buffer = clip; s.connect(this.#context.destination); s.start(t, a, b - a); t += b - a + (clip === intro ? PAUSE : 0)
     }
+    this.#until = t + 0.1
   }
 }

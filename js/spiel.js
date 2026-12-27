@@ -3,6 +3,8 @@
 // Ein Ballwechsel ist vorbei, wenn das Indiaca lange genug zu sehen war, ohne zu fliegen (es liegt am Boden oder jemand
 // hat es in der Hand), oder wenn es länger weg ist als nach einem Ball, der nur kurz aus dem Bild fliegt.
 
+import { flightStats } from "./flug.js"
+
 const SEEN_PAUSE = 3         // Sekunden seit dem letzten Schlag, in denen es zu sehen ist
 const UNSEEN_PAUSE = 5       // … und in denen es nicht zu sehen ist
 export const SHORTEST = 2    // ein Aufschlag, den niemand annimmt, wird nicht notiert
@@ -27,7 +29,7 @@ export class RunLog {
     } else if (this.isOpen) {
       if (visible) this.#seen += step; else this.#unseen += step
     }
-    if (this.isOpen && d) this.#track.push({ t, x: d.x, y: d.y })
+    if (this.isOpen && d) this.#track.push({ t, x: d.x, y: d.y * aspect, size: Math.hypot(d.w, d.h * aspect) })
     return this.#seen >= SEEN_PAUSE || this.#unseen >= UNSEEN_PAUSE ? this.close() : null
   }
 
@@ -35,7 +37,7 @@ export class RunLog {
     if (!this.isOpen) return null
     this.isOpen = false; this.#seen = this.#unseen = 0
     const hits = this.hits
-    return hits.length < SHORTEST ? null : { id: crypto.randomUUID(), date: Date.now(), length: hits.length, duration: hits.at(-1) - hits[0] }
+    return hits.length < SHORTEST ? null : { id: crypto.randomUUID(), date: Date.now(), length: hits.length, duration: hits.at(-1) - hits[0], flight: flightStats(this.#track, hits) }
   }
 
   /** Auffällige Momente als [von, bis]: sehr lange oder kurze Flüge und besonders schnelle Bälle, verglichen mit dem Rest. */
@@ -64,7 +66,7 @@ export class RunLog {
     for (const q of p) {
       while (q.t - p[j].t > 0.1) j++
       const dt = q.t - p[j].t
-      if (dt > 0.05) speeds.push(Math.hypot(q.x - p[j].x, (q.y - p[j].y) * 9 / 16) / dt)
+      if (dt > 0.05) speeds.push(Math.hypot(q.x - p[j].x, q.y - p[j].y) / dt)
     }
     let top = 0
     for (let i = 2; i < speeds.length; i++) top = Math.max(top, speeds.slice(i - 2, i + 1).sort((x, y) => x - y)[1])

@@ -13,6 +13,7 @@ const ending = (type) => type.includes("mp4") ? ".mp4" : ".webm"
 export class CounterModel {
   store = new disk.SessionStore()
   count = 0; isRecord = false; current = null
+  lastRally = null                        // gerade beendet, bis der nächste beginnt
   message = null; engine = null           // worauf das Modell rechnet
   isRunning = false; isSaving = false; isVideo = false; isLive = false
   runTime = 0
@@ -106,7 +107,7 @@ export class CounterModel {
   }
 
   #fail(text) { this.message = text; this.#changed() }
-  #reset() { this.count = 0; this.isRecord = false; this.#trail = []; this.current = null }
+  #reset() { this.count = 0; this.isRecord = false; this.lastRally = null; this.#trail = []; this.current = null }
 
   // MARK: Bilder
 
@@ -180,10 +181,11 @@ export class CounterModel {
       if (rally) this.#finished(rally)
       if (hit) {
         this.count = this.#log.rally
-        if (this.count === 1) this.isRecord = false
-        if (!this.isVideo && record > 0 && this.count > record) this.isRecord = true
+        if (this.count === 1) { this.isRecord = false; this.lastRally = null }
+        const broken = !this.isVideo && !this.isRecord && record > 0 && this.count > record      // nur beim ersten Schlag über dem Rekord
+        if (broken) this.isRecord = true
         navigator.vibrate?.(20)
-        if (this.soundOn) this.#sound.hit(this.count)
+        if (this.soundOn) this.#sound.hit(this.count, broken)
       }
     }
     this.#changed()
@@ -263,6 +265,7 @@ export class CounterModel {
   #finished(rally, announce = true) {
     const top = this.store.best, record = !this.isVideo && top > 0 && rally.length > top      // wie die Anzeige: der allererste Ballwechsel ist keiner
     if (this.soundOn && announce) this.#sound.say(rally.length, record)
+    this.lastRally = rally
     if (!this.isVideo) this.store.add(rally)
   }
 

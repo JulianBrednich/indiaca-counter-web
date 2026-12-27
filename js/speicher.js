@@ -19,12 +19,22 @@ export class SessionStore {
   save(session) {
     const i = this.sessions.findIndex((s) => s.id === session.id)
     if (i < 0) this.sessions.unshift(session); else this.sessions[i] = session
-    setSetting("sessions", this.sessions); this.onChange?.()
+    this.#write()
   }
   delete(id) {
     this.sessions = this.sessions.filter((s) => s.id !== id)
     if (this.activeID === id) this.activate(null)
-    setSetting("sessions", this.sessions); this.onChange?.()
+    this.#write()
+  }
+  /** Ist der Speicher des Browsers voll, fallen zuerst die gezeichneten Flugbahnen weg. Die Zahlen bleiben. */
+  #write() {
+    try { setSetting("sessions", this.sessions) }
+    catch {
+      const plain = (r) => r.flight ? { ...r, flight: { ...r.flight, arcs: [] } } : r
+      this.sessions = this.sessions.map((s) => ({ ...s, rallies: s.rallies.map(plain) }))
+      setSetting("sessions", this.sessions)
+    }
+    this.onChange?.()
   }
   add(rally) {
     const s = this.active

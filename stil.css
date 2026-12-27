@@ -46,6 +46,11 @@ body:not(.test) #testmarke { display: none; }
 #warten { width: 14px; height: 14px; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; border-radius: 50%; animation: drehen 0.8s linear infinite; }
 @keyframes drehen { to { transform: rotate(1turn); } }
 
+#bilanz { left: 50%; top: var(--oben); transform: translateX(-50%); display: flex; align-items: center; gap: 20px; padding: 10px 18px 10px 22px; border-radius: 24px; background: rgba(20, 20, 22, 0.62); white-space: nowrap; animation: runter 0.35s cubic-bezier(0.2, 0.9, 0.3, 1); }
+#bilanz span { display: grid; justify-items: center; } #bilanz b { font: 700 20px/1.25 var(--rund); } #bilanz small { font-size: 12px; color: var(--blass); }
+#bilanz .symbol { width: 14px; height: 14px; stroke-width: 2.6; color: var(--blass); }
+@keyframes runter { from { opacity: 0; transform: translate(-50%, -20px); } }
+
 /* Knöpfe */
 #start { right: calc(var(--rechts) + 4px); top: 50%; width: 78px; height: 78px; margin-top: -39px; border-radius: 50%; display: grid; place-items: center; transition: opacity 0.2s, transform 0.15s; }
 #start > * { grid-area: 1 / 1; width: 34px; height: 34px; stroke: none; transition: opacity 0.2s, transform 0.25s; }
@@ -66,7 +71,7 @@ body:not(.test) #testmarke { display: none; }
 #drehen { left: 50%; top: 50%; transform: translate(-50%, 90px); white-space: nowrap; }
 @media (orientation: landscape) { #drehen { display: none; } }
 @media (orientation: portrait) and (pointer: fine) { #drehen { display: none; } }
-@media (orientation: portrait) { #ergebnis { bottom: calc(var(--unten) + 112px); gap: 12px; padding: 0 14px; } #start { top: auto; bottom: calc(var(--unten) + 176px); } #status { bottom: calc(var(--unten) + 58px); } }
+@media (orientation: portrait) { #bilanz { top: calc(var(--oben) + clamp(72px, 27vh, 104px) * 1.1 + 88px); } #ergebnis { bottom: calc(var(--unten) + 112px); gap: 12px; padding: 0 14px; } #start { top: auto; bottom: calc(var(--unten) + 176px); } #status { bottom: calc(var(--unten) + 58px); } }
 #menue { position: fixed; z-index: 2; right: var(--rechts); bottom: calc(var(--unten) + 56px); min-width: 240px; padding: 6px; border-radius: 22px; background: rgba(38, 38, 40, 0.82); animation: auf 0.16s ease-out; transform-origin: bottom right; }
 @keyframes auf { from { opacity: 0; transform: scale(0.9); } }
 #menue button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 0 12px; border-radius: 14px; font-size: 16px; text-align: left; }
@@ -106,6 +111,10 @@ button.zeile:active { background: rgba(255, 255, 255, 0.08); } button.zeile:disa
 .fuss { margin: -14px 16px 22px; font-size: 14px; color: var(--blass); } .leer { text-align: center; color: var(--blass); padding: 40px 20px; }
 .gruppe video { display: block; width: 100%; max-height: 300px; background: #000; }
 .balken { display: flex; align-items: flex-end; gap: 3px; height: 130px; padding: 16px; } .balken i { flex: 1; min-width: 1px; max-width: 48px; border-radius: 4px 4px 0 0; background: var(--blau); } .balken .hoechster { background: var(--orange); }
+.ballwechsel { flex: 1; display: flex !important; align-items: center; gap: 12px; text-align: left; } .ballwechsel > .symbol { color: var(--orange); } .ballwechsel > .symbol:last-child:not(:nth-child(2)) { width: 14px; height: 14px; color: rgba(255, 255, 255, 0.4); }
+.bahnen { display: block; width: 100%; height: 190px; padding: 18px; overflow: visible; } .bahnen path { fill: none; stroke-width: 2.5; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: 0.55; } .hin { stroke: var(--blau); } .zurueck { stroke: var(--orange); }
+.gleichmass { flex-wrap: wrap; padding: 12px 16px 16px; } .gleichmass i { flex-basis: 100%; height: 6px; border-radius: 3px; background: linear-gradient(currentColor, currentColor) 0 / var(--anteil) 100% no-repeat rgba(255, 255, 255, 0.16); }
+.zahlwert { min-width: 76px; text-align: right; } .gelb { color: var(--gelb); }
 .frage { width: min(300px, 86vw); border-radius: 24px; background: #2c2c2e; text-align: center; } .frage p { margin: 20px; font-weight: 600; }
 .frage button { display: block; width: 100%; min-height: 48px; font-size: 17px; box-shadow: inset 0 0.5px rgba(255, 255, 255, 0.16); }
 .film { width: 100vw; height: 100dvh; max-width: none; max-height: none; background: #000; } .film video { width: 100%; height: 100%; }
