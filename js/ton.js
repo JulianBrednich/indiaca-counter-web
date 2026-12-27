@@ -1,4 +1,4 @@
-// Klick bei jedem Schlag, Ansage alle 50 und am Ende eines Ballwechsels. Eigene Ansagen: `1` bis `19`, `1und` („einund“) bis `9und`,
+// Tick wie von einer Uhr bei jedem Schlag (`tick`), Ansage alle 50 und am Ende eines Ballwechsels. Eigene Ansagen: `1` bis `19`, `1und` („einund“) bis `9und`,
 // `20` bis `90`, `100` bis `900`, `1000` bis `10000`. Alles andere wird erst beim Ansagen zusammengesetzt (1134 = 1000 + 100 + 4und + 30).
 // `rekord` („Neuer Rekord“) kommt nach einem Rekord vor den Endstand. Neue Dateien in ios/IndiacaCounter/Ansagen, dann web/bauen.sh.
 
@@ -37,9 +37,7 @@ export class Sound {
   hit(count) {
     const c = this.#context
     if (!c) return
-    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime
-    o.frequency.value = 1900; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.03)
-    o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.04)
+    if (this.#clips.tick) { const s = c.createBufferSource(); s.buffer = this.#clips.tick; s.connect(c.destination); s.start() }
     if (count % STEP === 0) this.say(count)
   }
 
