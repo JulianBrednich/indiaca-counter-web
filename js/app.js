@@ -246,7 +246,7 @@ function rallyView(r) {
   const word = p >= 88 ? "wie ein Uhrwerk" : p >= 80 ? "sehr gleichmäßig" : p >= 65 ? "wechselhaft" : "chaotisch"
   const row = (name, value, top) => h("div", { class: "zeile" }, h("span", {}, name), h("span", { class: "wert" }, top ? "höchstens " + top : ""), h("b", { class: "zahlwert" }, value))
   return { title: `${r.length} Schläge`, right: done(), body: [
-    group(null, f.arcs.length ? flightPaths(f.arcs) : [],
+    group(null, f.arcs.length ? [flightPaths(f.arcs), h("div", { class: "legende" }, h("span", { class: "hin" }, "Flug nach rechts"), h("span", { class: "zurueck" }, "Flug nach links"))] : [],
       h("div", { class: "zeile gleichmass" }, h("span", {}, "Gleichmäßigkeit"), h("span", { class: "wert" }, word), h("b", { class: tint(p) }, p + " %"), h("i", { class: tint(p), style: `--anteil:${p}%` }))),
     group(null, row("Tempo", number(f.speed) + " km/h", number(f.topSpeed)), row("Flughöhe", number(f.height, 1) + " m", number(f.topHeight, 1)),
       row("Abstand", number(f.distance, 1) + " m"), row("Ein Schlag alle", number(f.beat, 2) + " s"), row("Dauer", clock(r.duration) + " min")),

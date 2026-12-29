@@ -21,23 +21,34 @@ function bounds(clip) {
 }
 
 export class Sound {
-  #context = null; #clips = {}; #placeholder = null; #until = 0
+  #context = null; #clips = {}; #placeholder = null; #until = 0; #loaded = false; #stale = false
+
+  constructor() { document.addEventListener("visibilitychange", () => { if (document.hidden) this.#stale = true }) }
 
   /** Muss beim Antippen eines Knopfs aufgerufen werden, vorher erlaubt der Browser keinen Ton. */
   async unlock() {
-    if (this.#context) { this.#context.resume(); return }
-    if (navigator.audioSession) navigator.audioSession.type = "playback"      // auch bei stummgeschaltetem iPhone
-    this.#context = new AudioContext(); this.#context.resume()
-    const load = async (name) => this.#context.decodeAudioData(await (await fetch(new URL(name, folder))).arrayBuffer())
+    // War die Seite im Hintergrund, bleibt die alte Tonausgabe auf dem iPhone manchmal stumm. Eine neue hilft wie ein Neustart.
+    if (!this.#context || this.#stale || this.#context.state !== "running") {
+      this.#context?.close().catch(() => {})
+      if (navigator.audioSession) navigator.audioSession.type = "playback"      // auch bei stummgeschaltetem iPhone
+      this.#context = new AudioContext(); this.#until = 0; this.#stale = false
+      this.#context.resume().catch(() => {})
+    }
+    if (this.#loaded) return
+    this.#loaded = true
+    const decoder = new OfflineAudioContext(1, 1, 48000)      // unabhängig von der Tonausgabe, die inzwischen wechseln kann
+    const load = async (name) => decoder.decodeAudioData(await (await fetch(new URL(name, folder))).arrayBuffer())
     this.#placeholder = await load("platzhalter.wav").catch(() => null)
-    const names = await (await fetch(new URL("liste.json", folder))).json().catch(() => [])
+    const names = await fetch(new URL("liste.json", folder)).then((r) => r.json()).catch(() => [])
     await Promise.all(names.map(async (name) => { this.#clips[name.split(".")[0]] = await load(name).catch(() => null) }))
+    this.#loaded = names.length > 0 && names.every((name) => this.#clips[name.split(".")[0]])      // sonst beim nächsten Start noch einmal
   }
 
   /** @param record Mit diesem Schlag ist der Rekord überschritten: „Neuer Rekord“ kommt sofort */
   hit(count, record = false) {
     const c = this.#context
     if (!c) return
+    if (c.state !== "running") c.resume().catch(() => {})     // zum Beispiel nach einem Anruf
     if (this.#clips.tick) { const s = c.createBufferSource(); s.buffer = this.#clips.tick; s.connect(c.destination); s.start() }
     if (count % STEP === 0) this.say(count, record)
     else if (record && this.#clips.rekord) this.#play([this.#clips.rekord])

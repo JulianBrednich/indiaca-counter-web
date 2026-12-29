@@ -1,10 +1,9 @@
-// Rechnet nach einem Ballwechsel aus der Flugbahn aus, wie gespielt wurde. Entspricht FlightStats in FlightStats.swift.
+// Rechnet nach einem Ballwechsel aus der Flugbahn aus, wie gespielt wurde. Entspricht FlightStats in FlightStats.swift, nur hebt die App höchstens 24 Flüge zum Zeichnen auf.
 //
 // Ein Flug geht von einem Umkehrpunkt zum nächsten. Aufschlag und letzter Ball zählen nicht mit, sie sehen immer anders aus.
 
 const LENGTH = 0.35          // Meter: Diagonale des Kastens um das Indiaca. Aus der Fallbeschleunigung in 20 Testaufnahmen bestimmt
 const POINTS = 9             // so viele Punkte je Flug, gleichmäßig über die Zeit
-const SHOWN = 24             // so viele Flüge werden zum Zeichnen aufgehoben
 const FEWEST = 3             // mit weniger Flügen sagt es nichts aus
 
 const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length
@@ -43,13 +42,12 @@ export function flightStats(track, hits) {
   }
   const rhythm = Math.sqrt(mean(times.map((t) => (t - beat) ** 2))) / beat
   const spread = (mean(offsets) + rhythm) / 2
-  const step = Math.max(1, flights.length / SHOWN), shown = Array.from({ length: Math.min(SHOWN, flights.length) }, (_, i) => flights[Math.floor(i * step)])
   return {
     evenness: Math.round(100 / (1 + (spread / 0.35) ** 2)),   // Prozent
     speed: round(mean(speeds), 10), topSpeed: round(Math.max(...speeds), 10),                 // km/h
     height: round(mean(heights), 100), topHeight: round(Math.max(...heights), 100),           // Meter über den Händen
     distance: round(width * meters, 10), beat: round(beat, 100),                              // Meter, Sekunden
-    arcs: shown.map((f) => f.arc.flatMap((p) => [Math.round(p.x * 1000), Math.round(p.y * 1000)])),
+    arcs: flights.map((f) => f.arc.flatMap((p) => [Math.round(p.x * 1000), Math.round(p.y * 1000)])),
   }
 }
 

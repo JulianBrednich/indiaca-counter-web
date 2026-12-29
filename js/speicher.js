@@ -26,13 +26,16 @@ export class SessionStore {
     if (this.activeID === id) this.activate(null)
     this.#write()
   }
-  /** Ist der Speicher des Browsers voll, fallen zuerst die gezeichneten Flugbahnen weg. Die Zahlen bleiben. */
+  /** Ist der Speicher des Browsers voll, fallen die Flugbahnen der ältesten Ballwechsel weg. Die Zahlen bleiben. */
   #write() {
-    try { setSetting("sessions", this.sessions) }
-    catch {
-      const plain = (r) => r.flight ? { ...r, flight: { ...r.flight, arcs: [] } } : r
-      this.sessions = this.sessions.map((s) => ({ ...s, rallies: s.rallies.map(plain) }))
-      setSetting("sessions", this.sessions)
+    while (true) {
+      try { setSetting("sessions", this.sessions); break }
+      catch (error) {
+        const drawn = this.sessions.flatMap((s) => s.rallies).filter((r) => r.flight?.arcs.length).sort((a, b) => a.date - b.date)
+        if (!drawn.length) throw error
+        const old = new Set(drawn.slice(0, Math.ceil(drawn.length / 4)).map((r) => r.id))
+        this.sessions = this.sessions.map((s) => ({ ...s, rallies: s.rallies.map((r) => old.has(r.id) ? { ...r, flight: { ...r.flight, arcs: [] } } : r) }))
+      }
     }
     this.onChange?.()
   }
