@@ -1,5 +1,7 @@
 // Dauerhafter Speicher im Browser: Sessions im localStorage, Videos und Testaufnahmen in IndexedDB.
 
+import { updated } from "./flug.js"
+
 // MARK: Sessions
 
 const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback } }
@@ -7,7 +9,7 @@ export const setting = (key, fallback) => read("indiaca." + key, fallback)
 export const setSetting = (key, value) => localStorage.setItem("indiaca." + key, JSON.stringify(value))
 
 export class SessionStore {
-  sessions = setting("sessions", [])
+  sessions = setting("sessions", []).map((s) => ({ ...s, rallies: s.rallies.map((r) => r.flight ? { ...r, flight: updated(r.flight) } : r) }))
   activeID = setting("session", null)
   freeBest = setting("rekord", 0)             // ohne Session
   onChange = null                             // nach jeder Änderung an einer Session

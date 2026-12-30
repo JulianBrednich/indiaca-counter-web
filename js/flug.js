@@ -1,24 +1,50 @@
-// Rechnet nach einem Ballwechsel aus der Flugbahn aus, wie gespielt wurde. Entspricht FlightStats in FlightStats.swift, nur hebt die App höchstens 24 Flüge zum Zeichnen auf.
+// Rechnet nach einem Ballwechsel aus der Flugbahn aus, wie gespielt wurde. Die iPhone-App (FlightStats.swift) rechnet noch nach der alten Regel.
 //
 // Ein Flug geht von einem Umkehrpunkt zum nächsten. Aufschlag und letzter Ball zählen nicht mit, sie sehen immer anders aus.
 
 const LENGTH = 0.35          // Meter: Diagonale des Kastens um das Indiaca. Aus der Fallbeschleunigung in 20 Testaufnahmen bestimmt
 const POINTS = 9             // so viele Punkte je Flug, gleichmäßig über die Zeit
+const RULE = 2               // so wird die Gleichmäßigkeit gerechnet
 const FEWEST = 3             // mit weniger Flügen sagt es nichts aus
 
 const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length
-const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1]
+export const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1]
 const round = (v, n) => Math.round(v * n) / n
 
 /** Wurf: Die Flugzeit legt die Höhe fest, auch wenn der Ball oben aus dem Bild fliegt. */
-const height = (time) => 9.81 * time * time / 8
+export const height = (time) => 9.81 * time * time / 8
 /** Wie hoch der Flug im Bild über der Linie zwischen Anfang und Ende liegt. */
 const bow = ({ arc }) => (arc[0].y + arc[POINTS - 1].y) / 2 - Math.min(...arc.map((p) => p.y))
+
+/** So viele Meter ist eine Bildbreite. */
+export const scale = (track) => LENGTH / median(track.map((p) => p.size))
+
+/** Mittlerer Abstand zweier Flüge in Bildbreiten. */
+export const apart = (a, b) => Math.sqrt(mean(a.map((p, k) => (p.x - b[k].x) ** 2 + (p.y - b[k].y) ** 2)))
+
+/** Prozent: Wie weit liegt jeder Flug neben dem vorigen in dieselbe Richtung? So stört es nicht, wenn ihr langsam wandert.
+ *  0,2 m Abstand sind 92 %, 0,4 m 50 % und 0,6 m 19 %. Damit verteilen sich die Testaufnahmen von 16 bis 91 %. */
+function evennessOf(arcs, meters) {
+  const offsets = [], end = POINTS - 1
+  for (const right of [true, false]) {
+    const same = arcs.filter((a) => a[end].x > a[0].x === right)
+    for (let i = 1; i < same.length; i++) offsets.push(Math.min(1.5, apart(same[i], same[i - 1]) * meters))
+  }
+  return Math.round(100 / (1 + (mean(offsets) / 0.4) ** 3.5))
+}
+
+/** Bewertet einen gespeicherten Ballwechsel neu, der noch nach der alten Regel gerechnet ist. */
+export function updated(flight) {
+  if (!flight || flight.rule === RULE || flight.arcs.length < FEWEST) return flight
+  const arcs = flight.arcs.map((a) => Array.from({ length: POINTS }, (_, k) => ({ x: a[2 * k] / 1000, y: a[2 * k + 1] / 1000 })))
+  const width = median(arcs.map((a) => Math.abs(a[POINTS - 1].x - a[0].x)))
+  return { ...flight, evenness: evennessOf(arcs, flight.distance / width), rule: RULE }
+}
 
 /** @param track Punkte {t, x, y, size}, alles in Bildbreiten
  *  @param hits Zeitpunkte der Schläge */
 export function flightStats(track, hits) {
-  const meters = LENGTH / median(track.map((p) => p.size))
+  const meters = scale(track)
   let flights = findFlights(track, hits)
   if (!flights.length) return null
   // Lange Flüge müssen auch hoch sein, sonst fehlt ein Schlag dazwischen. Sehr kurze sind nur ein Teil eines Flugs.
@@ -31,19 +57,8 @@ export function flightStats(track, hits) {
   const speeds = flights.map((f) => (far(f.arc[0], f.arc[half]) + far(f.arc[half], f.arc[POINTS - 1])) * meters / f.time * 3.6)
   const heights = times.map(height)
 
-  // Wie weit liegt jeder Flug neben dem vorigen in dieselbe Richtung? So stört es nicht, wenn ihr langsam wandert.
-  const offsets = []
-  for (const way of [1, -1]) {
-    const same = flights.filter((f) => f.way === way)
-    for (let i = 1; i < same.length; i++) {
-      const d = mean(same[i].arc.map((p, k) => (p.x - same[i - 1].arc[k].x) ** 2 + (p.y - same[i - 1].arc[k].y) ** 2))
-      offsets.push(Math.min(1, Math.sqrt(d) / width))
-    }
-  }
-  const rhythm = Math.sqrt(mean(times.map((t) => (t - beat) ** 2))) / beat
-  const spread = (mean(offsets) + rhythm) / 2
   return {
-    evenness: Math.round(100 / (1 + (spread / 0.35) ** 2)),   // Prozent
+    evenness: evennessOf(flights.map((f) => f.arc), meters), rule: RULE,                      // Prozent
     speed: round(mean(speeds), 10), topSpeed: round(Math.max(...speeds), 10),                 // km/h
     height: round(mean(heights), 100), topHeight: round(Math.max(...heights), 100),           // Meter über den Händen
     distance: round(width * meters, 10), beat: round(beat, 100),                              // Meter, Sekunden
@@ -51,8 +66,16 @@ export function flightStats(track, hits) {
   }
 }
 
-function findFlights(track, hits) {
-  const first = (t) => { let lo = 0, hi = track.length; while (lo < hi) { const m = (lo + hi) >> 1; if (track[m].t >= t) hi = m; else lo = m + 1 } return lo }
+/** Index des ersten Punkts ab der Zeit t */
+export function firstFrom(track, t) {
+  let lo = 0, hi = track.length
+  while (lo < hi) { const m = (lo + hi) >> 1; if (track[m].t >= t) hi = m; else lo = m + 1 }
+  return lo
+}
+
+/** Flüge {start, time, way, arc} von Umkehrpunkt zu Umkehrpunkt. Nur die, die ganz zu sehen waren. */
+export function findFlights(track, hits) {
+  const first = (t) => firstFrom(track, t)
   const unseen = (i) => i >= 0 && i < track.length - 1 && track[i + 1].t - track[i].t > 0.25
   // Umkehrpunkt nach jedem Schlag: so weit fliegt es in diese Richtung
   const turns = hits.slice(1).map((end, k) => {
@@ -78,7 +101,7 @@ function findFlights(track, hits) {
       const a = p[j], b = p[j + 1], s = Math.min(1, (t - a.t) / (b.t - a.t))
       return { x: a.x + s * (b.x - a.x), y: a.y + s * (b.y - a.y) }
     })
-    flights.push({ time, way: to.way, arc })
+    flights.push({ start, time, way: to.way, arc })
   }
   return flights
 }

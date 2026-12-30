@@ -31,7 +31,7 @@ function icon(name) {
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`
 const day = (d) => new Date(d).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })
 const number = (v, digits = 0) => v.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits })
-const tint = (percent) => percent >= 80 ? "gruen" : percent >= 65 ? "gelb" : "orange"
+const tint = (percent) => percent >= 70 ? "gruen" : percent >= 45 ? "gelb" : "orange"
 const time = (d) => new Date(d).toLocaleTimeString("de-DE", { timeStyle: "short" })
 function setText(id, text) { const e = $(id); if (e.textContent !== text) e.textContent = text }
 
@@ -243,7 +243,7 @@ function sessionView(id) {
 /** Flugbahnen und Werte eines Ballwechsels. */
 function rallyView(r) {
   const f = r.flight, p = f.evenness
-  const word = p >= 88 ? "wie ein Uhrwerk" : p >= 80 ? "sehr gleichmäßig" : p >= 65 ? "wechselhaft" : "chaotisch"
+  const word = p >= 85 ? "wie ein Uhrwerk" : p >= 70 ? "sehr gleichmäßig" : p >= 45 ? "wechselhaft" : "chaotisch"
   const row = (name, value, top) => h("div", { class: "zeile" }, h("span", {}, name), h("span", { class: "wert" }, top ? "höchstens " + top : ""), h("b", { class: "zahlwert" }, value))
   return { title: `${r.length} Schläge`, right: done(), body: [
     group(null, f.arcs.length ? [flightPaths(f.arcs), h("div", { class: "legende" }, h("span", { class: "hin" }, "Flug nach rechts"), h("span", { class: "zurueck" }, "Flug nach links"))] : [],
